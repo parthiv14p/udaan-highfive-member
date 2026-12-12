@@ -1,65 +1,223 @@
 {% extends "base.html" %}
-{% block title %}5-Task Fun Challenge — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block title %}Live Games &amp; Leaderboard — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
 {% block content %}
-<main class="app-main">
+<main id="games-live-root" class="app-main">
   <div class="page-head">
     <div>
-      <h1>The "HIGH FIVE" 5-Task Challenge</h1>
-      <p>Tap Mark Complete as you finish each task — unlock your Finisher Seal &amp; Digital Souvenir!</p>
+      <h1>Live Conference Games &amp; Leaderboard</h1>
+      <p>Play live with fellow delegates! Connect via real Game PINs &amp; answer Stage Trivia to win Zone points.</p>
     </div>
-    <a class="btn btn-gold" href="{{ url_for('member.certificate') }}">&#127942; View My Certificate</a>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <span id="my-game-points" class="badge badge-plum" style="font-size:13.5px;padding:7px 14px;">&#9889; {{ my_points }} pts</span>
+      <a class="btn btn-gold btn-sm" href="{{ url_for('member.certificate') }}">&#127942; Certificate ({{ done_cnt }}/{{ total_cnt }})</a>
+    </div>
   </div>
 
-  <section class="card card-elevated" style="margin-bottom:20px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:10px;">
-      <div>
-        <strong id="challenge-done-count" style="font-size:18px;">{{ done_cnt }} of {{ total_cnt }} Completed</strong>
-        <div id="challenge-left-text" class="muted" style="font-size:13px;">
-          {% if total_cnt and done_cnt >= total_cnt %}
-            HIGH FIVE Finisher unlocked! Show your Certificate screen at the Souvenir Booth.
-          {% else %}
-            {{ total_cnt - done_cnt }} task{{ '' if (total_cnt - done_cnt) == 1 else 's' }} left to unlock your Finisher badge.
-          {% endif %}
+  <!-- Personal Secret Game Card + Live PIN Connect -->
+  <section class="grid-2" style="align-items:start;margin-bottom:20px;">
+    <div class="card card-elevated" style="border:1.5px solid var(--gold);background:linear-gradient(135deg,#fffcf5 0%,#fdf4f8 100%);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+        <span class="badge badge-gold">Your Secret High-Five Card</span>
+        <span class="badge badge-plum">{{ member.zone or 'Delegate' }}</span>
+      </div>
+      <p style="margin:0 0 12px;font-size:13.5px;color:var(--ink-2);line-height:1.48;">
+        Meet delegates from other clubs or Zones! Swap your Pass ID &amp; secret 4-digit PIN below — <strong>both people get +20 pts</strong> (or <strong>+40 pts</strong> for a different Zone!).
+      </p>
+
+      <div class="grid-2" style="gap:10px;margin-bottom:14px;">
+        <div style="padding:12px 14px;background:#ffffff;border:1px solid var(--line);border-radius:12px;">
+          <div class="stat-label" style="font-size:11px;">Your Pass ID</div>
+          <div class="mono" style="font-size:20px;font-weight:800;color:var(--ink);margin-top:3px;">{{ member.pass_code }}</div>
+        </div>
+        <div style="padding:12px 14px;background:#ffffff;border:1.5px solid var(--magenta);border-radius:12px;">
+          <div class="stat-label" style="font-size:11px;">Your Secret PIN</div>
+          <div class="mono" style="font-size:24px;font-weight:800;color:var(--plum);letter-spacing:0.14em;margin-top:2px;">{{ my_pin }}</div>
         </div>
       </div>
-      <span id="challenge-pct-badge" class="badge {{ 'badge-emerald' if total_cnt and done_cnt >= total_cnt else 'badge-plum' }}">
-        {{ ((done_cnt / total_cnt) * 100)|round|int if total_cnt else 0 }}% Complete
-      </span>
+
+      <h3 class="font-display" style="margin:0 0 8px;font-size:17px;">&#129309; Connect With Someone New</h3>
+      <form method="post" action="{{ url_for('member.games_connect') }}" onsubmit="return udaanConnectFriend(event, this)">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <div class="grid-2" style="gap:10px;">
+          <div class="field" style="margin-bottom:10px;">
+            <label for="connect-code">Friend's Pass ID or Phone Last 4</label>
+            <input id="connect-code" class="input" type="text" name="partner_code" value="{{ prefill_code or '' }}" placeholder="e.g. UDAAN-0018 or 4321" required />
+          </div>
+          <div class="field" style="margin-bottom:10px;">
+            <label for="connect-pin">Their 4-Digit Game PIN</label>
+            <input id="connect-pin" class="input mono" type="tel" inputmode="numeric" name="partner_pin" maxlength="4" minlength="4" placeholder="4821" required />
+          </div>
+        </div>
+        <div id="connect-feedback" style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:700;"></div>
+        <button type="submit" class="btn btn-primary btn-block">&#129309; High-Five Connect (+20 / +40 pts)</button>
+      </form>
     </div>
-    <div class="progress-track">
-      <div id="challenge-progress-fill" class="progress-fill" style="width: {{ ((done_cnt / total_cnt) * 100)|round|int if total_cnt else 0 }}%;"></div>
+
+    <!-- Live Zone War & Leaderboard -->
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div class="card card-elevated">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+          <h2 class="font-display" style="margin:0;font-size:19px;">&#128293; Live Zone War</h2>
+          <span class="badge badge-emerald">Updates Live</span>
+        </div>
+        <div id="zone-war-list" style="display:flex;flex-direction:column;gap:10px;">
+          {% set top_z = (zone_wars[0].total_pts if zone_wars and zone_wars[0].total_pts > 0 else 1) %}
+          {% for zw in zone_wars %}
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:13.5px;font-weight:700;margin-bottom:4px;">
+              <span>{{ zw.zone }} <span class="muted" style="font-weight:500;">({{ zw.players }} players)</span></span>
+              <span class="mono" style="color:var(--plum);">{{ zw.total_pts }} pts</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" style="width: {{ ((zw.total_pts / top_z) * 100)|round|int if zw.total_pts > 0 else 6 }}%;"></div>
+            </div>
+          </div>
+          {% else %}
+          <p class="muted" style="margin:0;">Start connecting or playing Trivia to put your Zone on top!</p>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card card-elevated">
+        <h2 class="font-display" style="margin:0 0 10px;font-size:18px;">&#127942; Top Conference Players</h2>
+        <div id="top-leaderboard-list" style="display:flex;flex-direction:column;gap:8px;">
+          {% for lp in leaderboard %}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 11px;background:var(--surface-soft);border-radius:10px;font-size:13.5px;">
+            <div>
+              <strong class="mono" style="color:var(--plum);margin-right:6px;">#{{ loop.index }}</strong>
+              <strong>{{ lp.full_name }}</strong>
+              <span class="muted" style="font-size:12px;">&middot; {{ lp.zone }}</span>
+            </div>
+            <strong class="mono">{{ lp.points }} pts</strong>
+          </div>
+          {% else %}
+          <p class="muted" style="margin:0;font-size:13px;">Score the first points below to claim #1!</p>
+          {% endfor %}
+        </div>
+      </div>
     </div>
   </section>
 
-  {% for t in tasks %}
-  <div class="challenge-row {{ 'done' if t.completed else '' }}">
-    <div style="flex:1;min-width:230px;">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span data-ch-badge data-orig-label="Task #{{ loop.index }}" class="badge {{ 'badge-emerald' if t.completed else 'badge-neutral' }}">
-          {{ 'Completed' if t.completed else ('Task #' ~ loop.index) }}
-        </span>
-        <span data-ch-time class="muted" style="font-size:12px;">
-          {% if t.completed and t.completed_at %}Done {{ t.completed_at[:16].replace('T', ' ') }}{% endif %}
-        </span>
+  <!-- Game 2: Live Jaisalmer Speed Trivia -->
+  <section style="margin-bottom:20px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+      <div>
+        <h2 class="font-display" style="margin:0;font-size:21px;">&#9889; Game 2: Live Jaisalmer Rapid Trivia</h2>
+        <p class="muted" style="margin:2px 0 0;font-size:13.5px;">One shot per question! Pick the right answer for <strong>+100 pts</strong> (even guessing earns <strong>+20 pts</strong>).</p>
       </div>
-      <h2 style="margin:6px 0 2px;font-size:17px;font-weight:800;">{{ t.title }}</h2>
-      <p style="margin:0;color:var(--muted);font-size:13.5px;">{{ t.subtitle }}</p>
-      <div data-ch-note style="margin-top:6px;font-size:12.5px;color:#065f46;font-weight:600;{{ 'display:block;' if t.note else 'display:none;' }}">
-        {% if t.note %}Note: {{ t.note }}{% endif %}
+      <span class="badge badge-plum">{{ trivia_list|length }} Active Question{{ '' if trivia_list|length == 1 else 's' }}</span>
+    </div>
+
+    <div class="grid-2">
+      {% for tq in trivia_list %}
+      <article class="card card-elevated" data-trivia-card data-qid="{{ tq.id }}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <span class="badge {{ 'badge-emerald' if (tq.answered and tq.is_correct) else ('badge-neutral' if tq.answered else 'badge-gold') }}" data-trivia-status>
+            {% if tq.answered %}
+              {{ 'Spot On! +' ~ tq.points_earned ~ ' pts' if tq.is_correct else 'Played (+' ~ tq.points_earned ~ ' pts)' }}
+            {% else %}
+              +{{ tq.points }} pts Prize
+            {% endif %}
+          </span>
+        </div>
+        <h3 style="margin:0 0 12px;font-size:16px;font-weight:800;line-height:1.35;">{{ tq.question }}</h3>
+
+        <form method="post" action="{{ url_for('member.games_trivia_answer', qid=tq.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf }}" />
+          {% for opt in tq.options %}
+          {% set idx = loop.index0 %}
+          {% set is_right = tq.answered and (idx == tq.correct_idx) %}
+          {% set is_wrong = tq.answered and (idx == tq.my_choice) and (idx != tq.correct_idx) %}
+          <button
+            type="submit"
+            name="option_idx"
+            value="{{ idx }}"
+            onclick="return udaanAnswerTrivia(event, this)"
+            {{ 'disabled' if tq.answered else '' }}
+            class="poll-option {{ 'trivia-correct' if is_right else ('trivia-wrong' if is_wrong else '') }}">
+            <span class="poll-option-content">
+              <span>{{ opt }}</span>
+              {% if is_right %}
+              <span class="badge badge-emerald">Correct &#10003;</span>
+              {% elif is_wrong %}
+              <span class="badge badge-plum">Your Pick</span>
+              {% endif %}
+            </span>
+          </button>
+          {% endfor %}
+        </form>
+      </article>
+      {% else %}
+      <div class="card"><p class="muted" style="margin:0;">Host will launch new Live Trivia rounds right here during the session!</p></div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- Live Hall Handshakes Feed + 5 Real Verified Milestones -->
+  <section class="grid-2" style="align-items:start;">
+    <div class="card card-elevated">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+        <h2 class="font-display" style="margin:0;font-size:19px;">&#127941; 5 Real Milestones (Certificate Seal)</h2>
+        <span class="badge {{ 'badge-emerald' if done_cnt >= total_cnt else 'badge-plum' }}">{{ done_cnt }} / {{ total_cnt }}</span>
+      </div>
+      <p class="muted" style="margin:0 0 12px;font-size:13px;">
+        These unlock automatically when you actually participate — complete all 5 to earn the <strong>HIGH FIVE FINISHER</strong> seal!
+      </p>
+
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        {% for t in tasks %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 13px;border-radius:12px;border:1px solid {{ '#6ee7b7' if t.completed else 'var(--line)' }};background:{{ '#f1fdf7' if t.completed else 'var(--surface-soft)' }};">
+          <div>
+            <strong style="font-size:14px;">{{ t.title }}</strong>
+            <div class="muted" style="font-size:12.5px;margin-top:2px;">{{ t.subtitle }}</div>
+          </div>
+          {% if t.completed %}
+          <span class="badge badge-emerald">Unlocked &#10003;</span>
+          {% else %}
+            {% if t.task_key == 'stage_vote' %}
+            <a class="btn btn-outline btn-sm" href="{{ url_for('member.stage') }}">Go Vote &rarr;</a>
+            {% elif t.task_key == 'memory_wall' %}
+            <a class="btn btn-outline btn-sm" href="{{ url_for('member.memories') }}">Drop Photo &rarr;</a>
+            {% else %}
+            <span class="badge badge-neutral">Play Above</span>
+            {% endif %}
+          {% endif %}
+        </div>
+        {% endfor %}
       </div>
     </div>
 
-    <form method="post" action="{{ url_for('member.challenge_toggle') }}" onsubmit="return udaanToggleChallenge(event, this)" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <input type="hidden" name="_csrf" value="{{ csrf }}" />
-      <input type="hidden" name="task_key" value="{{ t.task_key }}" />
-      <input class="input" style="width:190px;padding:8px 11px;font-size:14px;{{ 'display:none;' if t.completed else '' }}" type="text" name="note" placeholder="Optional quick note" />
-      {% if not t.completed %}
-      <button type="submit" class="btn btn-primary btn-sm">Mark Complete</button>
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">&#9889; Live Connections Feed</h2>
+      <div id="live-conns-feed" style="display:flex;flex-direction:column;gap:8px;">
+        {% for c in recent_conns %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;background:var(--surface-soft);border-radius:10px;font-size:13px;">
+          <div>
+            <strong>{{ c.from_name }}</strong> &#129309; <strong>{{ c.to_name }}</strong>
+            {% if c.is_cross_zone %}<span class="badge badge-gold" style="margin-left:4px;">Cross-Zone!</span>{% endif %}
+          </div>
+          <span class="mono" style="color:var(--plum);font-weight:700;">+{{ c.points_awarded }} pts</span>
+        </div>
+        {% else %}
+        <p class="muted" style="margin:0;font-size:13px;">Be the very first two delegates to High-Five connect via Game PIN!</p>
+        {% endfor %}
+      </div>
+
+      {% if my_conns %}
+      <h3 class="font-display" style="margin:18px 0 8px;font-size:16px;">Your Connections ({{ my_conns|length }})</h3>
+      <div id="my-conns-list" style="display:flex;flex-direction:column;gap:6px;">
+        {% for mc in my_conns %}
+        {% set friend = mc.to_name if mc.from_phone == member.phone_digits else mc.from_name %}
+        {% set fzone = mc.to_zone if mc.from_phone == member.phone_digits else mc.from_zone %}
+        <div style="font-size:13px;padding:7px 10px;border-radius:8px;background:var(--emerald-soft);color:#065f46;font-weight:600;">
+          &#10003; Connected with {{ friend }}{% if fzone %} ({{ fzone }}){% endif %} &middot; +{{ mc.points_awarded }} pts
+        </div>
+        {% endfor %}
+      </div>
       {% else %}
-      <button type="submit" class="btn btn-outline btn-sm">Undo</button>
+      <div id="my-conns-list" style="display:flex;flex-direction:column;gap:6px;margin-top:12px;"></div>
       {% endif %}
-    </form>
-  </div>
-  {% endfor %}
+    </div>
+  </section>
 </main>
 {% endblock %}

@@ -310,9 +310,202 @@
 
     updatePushUiStatus();
     startInAppAlertPoll();
+    startGamesLiveRefresh();
     setupMoreSwipeGesture();
     setupNavProgressBar();
   });
+
+  // Real-Time High-Five PIN Connect
+  window.udaanConnectFriend = async function (event, formEl) {
+    if (event) event.preventDefault();
+    var csrf = document.body.getAttribute("data-csrf") || "";
+    var btn = formEl.querySelector("button[type='submit']");
+    var msgBox = document.getElementById("connect-feedback");
+    var codeIn = formEl.querySelector("input[name='partner_code']");
+    var pinIn = formEl.querySelector("input[name='partner_pin']");
+    var payload = {
+      _csrf: csrf,
+      partner_code: codeIn ? codeIn.value : "",
+      partner_pin: pinIn ? pinIn.value : "",
+    };
+
+    if (btn) btn.disabled = true;
+    try {
+      var resp = await fetch(formEl.action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          "X-Requested-With": "XMLHttpRequest",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+      var data = await resp.json();
+      if (!data.ok) {
+        if (msgBox) {
+          msgBox.style.display = "block";
+          msgBox.style.background = "var(--red-soft)";
+          msgBox.style.color = "#991b1b";
+          msgBox.textContent = data.error || "Could not connect.";
+        }
+        return false;
+      }
+      if (msgBox) {
+        msgBox.style.display = "block";
+        msgBox.style.background = "var(--emerald-soft)";
+        msgBox.style.color = "#065f46";
+        msgBox.textContent =
+          "High-Five Connected with " +
+          data.partner_name +
+          "! +" +
+          data.points_earned +
+          " pts" +
+          (data.is_cross_zone ? " (Cross-Zone Bonus!)" : "");
+      }
+      if (codeIn) codeIn.value = "";
+      if (pinIn) pinIn.value = "";
+      var ptsEl = document.getElementById("my-game-points");
+      if (ptsEl) {
+        ptsEl.textContent = "⚡ " + data.my_points + " pts";
+        pulseHaptic(ptsEl);
+      }
+      var myConns = document.getElementById("my-conns-list");
+      if (myConns) {
+        var d = document.createElement("div");
+        d.style.cssText = "font-size:13px;padding:7px 10px;border-radius:8px;background:var(--emerald-soft);color:#065f46;font-weight:600;";
+        d.textContent = "✓ Connected with " + data.partner_name + " (" + data.partner_zone + ") · +" + data.points_earned + " pts";
+        myConns.prepend(d);
+      }
+      refreshGamesStateOnce();
+      showLiveToast("High-Five Connected!", data.partner_name + " · +" + data.points_earned + " pts", "");
+    } catch (_) {
+      formEl.submit();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return false;
+  };
+
+  // Real-Time One-Shot Live Trivia Answer
+  window.udaanAnswerTrivia = async function (event, btnEl) {
+    if (event) event.preventDefault();
+    var formEl = btnEl.closest("form");
+    var card = btnEl.closest("[data-trivia-card]");
+    var csrf = document.body.getAttribute("data-csrf") || "";
+    var optIdx = Number(btnEl.value);
+
+    card.querySelectorAll("button.poll-option").forEach(function (b) { b.disabled = true; });
+    try {
+      var resp = await fetch(formEl.action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          "X-Requested-With": "XMLHttpRequest",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ _csrf: csrf, option_idx: optIdx }),
+      });
+      var data = await resp.json();
+      if (!data.ok) {
+        showLiveToast("Trivia", data.error || "Already answered.", "");
+        return false;
+      }
+
+      var statusBadge = card.querySelector("[data-trivia-status]");
+      if (statusBadge) {
+        statusBadge.className = "badge " + (data.is_correct ? "badge-emerald" : "badge-neutral");
+        statusBadge.textContent = data.is_correct ? "Spot On! +" + data.points_earned + " pts" : "Played (+" + data.points_earned + " pts)";
+      }
+
+      card.querySelectorAll("button.poll-option").forEach(function (b) {
+        var idx = Number(b.value);
+        b.disabled = true;
+        if (idx === Number(data.correct_idx)) {
+          b.classList.add("trivia-correct");
+          var span = b.querySelector(".poll-option-content");
+          if (span) span.insertAdjacentHTML("beforeend", '<span class="badge badge-emerald">Correct ✓</span>');
+        } else if (idx === Number(data.my_choice)) {
+          b.classList.add("trivia-wrong");
+          var spanW = b.querySelector(".poll-option-content");
+          if (spanW) spanW.insertAdjacentHTML("beforeend", '<span class="badge badge-plum">Your Pick</span>');
+        }
+      });
+
+      var ptsEl = document.getElementById("my-game-points");
+      if (ptsEl) {
+        ptsEl.textContent = "⚡ " + data.my_points + " pts";
+        pulseHaptic(ptsEl);
+      }
+      refreshGamesStateOnce();
+    } catch (_) {
+      formEl.submit();
+    }
+    return false;
+  };
+
+  function refreshGamesStateOnce() {
+    if (!document.getElementById("games-live-root")) return;
+    fetch("/api/games/state", { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !data.ok) return;
+        var ptsEl = document.getElementById("my-game-points");
+        if (ptsEl) ptsEl.textContent = "⚡ " + data.my_points + " pts";
+
+        var zwList = document.getElementById("zone-war-list");
+        if (zwList && Array.isArray(data.zone_wars) && data.zone_wars.length) {
+          var topPts = data.zone_wars[0].total_pts || 1;
+          zwList.innerHTML = data.zone_wars
+            .map(function (zw) {
+              var pct = zw.total_pts > 0 ? Math.round((zw.total_pts / topPts) * 100) : 6;
+              return (
+                '<div><div style="display:flex;justify-content:space-between;font-size:13.5px;font-weight:700;margin-bottom:4px;">' +
+                "<span>" + escapeHtml(zw.zone) + ' <span class="muted" style="font-weight:500;">(' + zw.players + " players)</span></span>" +
+                '<span class="mono" style="color:var(--plum);">' + zw.total_pts + " pts</span></div>" +
+                '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;"></div></div></div>'
+              );
+            })
+            .join("");
+        }
+
+        var lbList = document.getElementById("top-leaderboard-list");
+        if (lbList && Array.isArray(data.leaderboard) && data.leaderboard.length) {
+          lbList.innerHTML = data.leaderboard
+            .map(function (lp, idx) {
+              return (
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 11px;background:var(--surface-soft);border-radius:10px;font-size:13.5px;">' +
+                '<div><strong class="mono" style="color:var(--plum);margin-right:6px;">#' + (idx + 1) + "</strong><strong>" + escapeHtml(lp.full_name) + '</strong> <span class="muted" style="font-size:12px;">· ' + escapeHtml(lp.zone) + "</span></div>" +
+                '<strong class="mono">' + lp.points + " pts</strong></div>"
+              );
+            })
+            .join("");
+        }
+
+        var cfList = document.getElementById("live-conns-feed");
+        if (cfList && Array.isArray(data.recent_conns) && data.recent_conns.length) {
+          cfList.innerHTML = data.recent_conns
+            .map(function (c) {
+              return (
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;background:var(--surface-soft);border-radius:10px;font-size:13px;">' +
+                "<div><strong>" + escapeHtml(c.from_name) + "</strong> 🤝 <strong>" + escapeHtml(c.to_name) + "</strong>" +
+                (c.is_cross_zone ? ' <span class="badge badge-gold" style="margin-left:4px;">Cross-Zone!</span>' : "") + "</div>" +
+                '<span class="mono" style="color:var(--plum);font-weight:700;">+' + c.points_awarded + " pts</span></div>"
+              );
+            })
+            .join("");
+        }
+      })
+      .catch(function () {});
+  }
+
+  function startGamesLiveRefresh() {
+    if (!document.getElementById("games-live-root")) return;
+    setInterval(refreshGamesStateOnce, 9000);
+  }
 
   window.udaanOpenLightbox = function (src, caption) {
     var lb = document.getElementById("photo-lightbox");

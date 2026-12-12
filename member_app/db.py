@@ -181,6 +181,8 @@ def _create_schema(con: Any, postgres: bool) -> None:
             bio TEXT,
             instagram_handle TEXT,
             avatar_file TEXT,
+            game_pin TEXT,
+            points INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         )
         """,
@@ -357,11 +359,50 @@ def _create_schema(con: Any, postgres: bool) -> None:
             last_seen_at TEXT NOT NULL
         )
         """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_connections (
+            id {id_col},
+            pair_key TEXT UNIQUE NOT NULL,
+            from_phone TEXT NOT NULL,
+            from_name TEXT NOT NULL,
+            from_zone TEXT,
+            to_phone TEXT NOT NULL,
+            to_name TEXT NOT NULL,
+            to_zone TEXT,
+            is_cross_zone INTEGER NOT NULL DEFAULT 0,
+            points_awarded INTEGER NOT NULL DEFAULT 20,
+            created_at TEXT NOT NULL
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_trivia (
+            id {id_col},
+            question TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            correct_idx INTEGER NOT NULL DEFAULT 0,
+            points INTEGER NOT NULL DEFAULT 100,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mc_trivia_answers (
+            question_id INTEGER NOT NULL,
+            phone_digits TEXT NOT NULL,
+            option_idx INTEGER NOT NULL,
+            is_correct INTEGER NOT NULL DEFAULT 0,
+            points_earned INTEGER NOT NULL DEFAULT 0,
+            answered_at TEXT NOT NULL,
+            PRIMARY KEY (question_id, phone_digits)
+        )
+        """,
     ]
     for s in stmts:
         con.execute(s)
 
-    # Idempotent migrations for existing SQLite / Neon Postgres mc_schedule tables
+    # Idempotent migrations for existing SQLite / Neon Postgres tables
+    _ensure_column(con, postgres, "mc_accounts", "game_pin", "TEXT")
+    _ensure_column(con, postgres, "mc_accounts", "points", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(con, postgres, "mc_schedule", "category", "TEXT NOT NULL DEFAULT 'Conference'")
     _ensure_column(con, postgres, "mc_schedule", "start_at", "TEXT")
     _ensure_column(con, postgres, "mc_schedule", "notify_before_min", "INTEGER NOT NULL DEFAULT 15")
@@ -433,18 +474,43 @@ def _seed_defaults(con: Any) -> None:
                 row,
             )
 
-    if con.execute("SELECT COUNT(*) AS n FROM mc_challenges").fetchone()["n"] == 0:
-        seed_ch = [
-            ("zone_highfive", "Zone High-Five", "Meet & High-Five someone from a different Zone!", "users", 1),
-            ("golden_hour", "Golden Hour Jaisalmer", "Snap a sunset or fort view moment in the Golden City.", "sun", 2),
-            ("og_couple_spot", "OG Gang / Couple Spot", "Connect with an OG Gang crew member or a Couple Pass pair.", "sparkles", 3),
-            ("memory_wall", "Memory Wall Drop", "Share a candid photo or shoutout on the Live Memory Wall.", "camera", 4),
-            ("sponsor_love", "Sponsor Shoutout", "Explore our Sponsor showcase and grab a booth perk.", "award", 5),
+    # Replace legacy self-check placeholder tasks (if present without real connect milestones) cleanly
+    has_old_keys = con.execute("SELECT 1 FROM mc_challenges WHERE task_key IN ('golden_hour', 'sponsor_love') LIMIT 1").fetchone()
+    if has_old_keys:
+        con.execute("DELETE FROM mc_challenges WHERE task_key IN ('zone_highfive', 'golden_hour', 'og_couple_spot', 'sponsor_love')")
+
+    real_milestones = [
+        ("connect_1", "First Real High-Five", "Meet a fellow delegate & exchange your 4-digit Game PINs above.", "users", 1),
+        ("cross_zone", "Cross-Zone Explorer", "Connect via PIN with someone from a DIFFERENT Zone (+40 bonus pts).", "sparkles", 2),
+        ("trivia_play", "Live Trivia Player", "Play & lock your answer on any Live Jaisalmer Trivia question.", "zap", 3),
+        ("stage_vote", "Live Stage Voter", "Cast a live vote in any Audience Poll on the Stage page.", "mic", 4),
+        ("memory_wall", "Memory Wall Creator", "Share a candid snapshot or shoutout on the Live Photo Wall.", "camera", 5),
+    ]
+    for tk, title, sub, ico, sorder in real_milestones:
+        con.execute(
+            """
+            INSERT INTO mc_challenges(task_key, title, subtitle, icon_name, sort_order)
+            VALUES(?, ?, ?, ?, ?)
+            ON CONFLICT(task_key) DO UPDATE SET
+                title = excluded.title,
+                subtitle = excluded.subtitle,
+                icon_name = excluded.icon_name,
+                sort_order = excluded.sort_order
+            """,
+            (tk, title, sub, ico, sorder),
+        )
+
+    if con.execute("SELECT COUNT(*) AS n FROM mc_trivia").fetchone()["n"] == 0:
+        seed_trivia = [
+            ("Why is Jaisalmer famously nicknamed the 'Golden City' of India?", ["Yellow sandstone fort & havelis glow gold in sunlight", "Gold mines beneath Thar desert", "Roof tiles painted in gold leaf", "Golden lotus lakes"], 0, 100),
+            ("What does our conference theme 'UDAAN : HIGH FIVE' celebrate?", ["Five years / five pillars of fellowship, leadership & impact", "A 5-day desert marathon", "500km camel race", "Five movie screenings"], 0, 100),
+            ("Which living UNESCO heritage fort overlooks Jaisalmer town?", ["Sonar Quila (Jaisalmer Fort)", "Mehrangarh Fort", "Amber Fort", "Chittorgarh Fort"], 0, 100),
+            ("How many bonus points does a Cross-Zone High-Five PIN connect earn in our app?", ["40 points (Double points!)", "5 points", "10 points", "Zero points"], 0, 100),
         ]
-        for row in seed_ch:
+        for q_txt, opts, corr, pts in seed_trivia:
             con.execute(
-                "INSERT INTO mc_challenges(task_key, title, subtitle, icon_name, sort_order) VALUES(?, ?, ?, ?, ?)",
-                row,
+                "INSERT INTO mc_trivia(question, options_json, correct_idx, points, is_active, created_at) VALUES(?, ?, ?, ?, 1, ?)",
+                (q_txt, json.dumps(opts), corr, pts, now),
             )
 
     if con.execute("SELECT COUNT(*) AS n FROM mc_polls").fetchone()["n"] == 0:

@@ -1286,3 +1286,16 @@ textarea {
 .photo-lightbox.open img {
   transform: scale(1);
 }
+
+
+.trivia-correct {
+  border-color: #10b981 !important;
+  background: #ecfdf5 !important;
+  color: #065f46 !important;
+}
+
+.trivia-wrong {
+  border-color: #e11d48 !important;
+  background: #fff1f2 !important;
+  color: #9f1239 !important;
+}

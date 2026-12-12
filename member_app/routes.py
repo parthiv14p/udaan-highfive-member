@@ -145,6 +145,33 @@ def organizer_required(fn):
     return wrapper
 
 
+def _ensure_game_pin(con: Any, phone_digits: str, cur_pin: str | None) -> str:
+    if cur_pin and len(str(cur_pin).strip()) == 4 and str(cur_pin).strip().isdigit():
+        return str(cur_pin).strip()
+    new_pin = f"{secrets.randbelow(9000) + 1000}"
+    con.execute("UPDATE mc_accounts SET game_pin = ? WHERE phone_digits = ?", (new_pin, phone_digits))
+    return new_pin
+
+
+def _credit_milestone(con: Any, phone_digits: str, task_key: str, note: str, bonus_pts: int = 0) -> bool:
+    has_task = con.execute("SELECT 1 FROM mc_challenges WHERE task_key = ?", (task_key,)).fetchone()
+    if not has_task:
+        return False
+    already = con.execute(
+        "SELECT 1 FROM mc_member_progress WHERE phone_digits = ? AND task_key = ?",
+        (phone_digits, task_key),
+    ).fetchone()
+    if already:
+        return False
+    con.execute(
+        "INSERT INTO mc_member_progress(phone_digits, task_key, completed_at, note) VALUES(?, ?, ?, ?) ON CONFLICT(phone_digits, task_key) DO NOTHING",
+        (phone_digits, task_key, datetime.now().isoformat(timespec="seconds"), note[:160]),
+    )
+    if bonus_pts > 0:
+        con.execute("UPDATE mc_accounts SET points = COALESCE(points, 0) + ? WHERE phone_digits = ?", (bonus_pts, phone_digits))
+    return True
+
+
 def _current_member() -> dict[str, Any] | None:
     phone = session.get("member_phone")
     if not phone:
@@ -153,9 +180,11 @@ def _current_member() -> dict[str, Any] | None:
         return None
     with db_conn() as con:
         row = con.execute("SELECT * FROM mc_accounts WHERE phone_digits = ?", (phone,)).fetchone()
-    if not row:
-        return None
-    d = dict(row)
+        if not row:
+            return None
+        d = dict(row)
+        d["game_pin"] = _ensure_game_pin(con, phone, d.get("game_pin"))
+    d["points"] = int(d.get("points") or 0)
     parts = [p for p in str(d.get("full_name") or "U").split() if p]
     d["initials"] = ((parts[0][0] + parts[1][0]) if len(parts) >= 2 else (parts[0][:2] if parts else "U")).upper()
     d["avatar_url"] = url_for("member.media_file", filename=d["avatar_file"]) if d.get("avatar_file") else ""
@@ -479,6 +508,17 @@ def home():
 @bp.get("/pass")
 @member_required
 def digital_pass():
+    m = _current_member()
+    assert m is not None
+    scanned = request.args.get("code", "").strip()
+    if scanned and scanned != (m.get("qr_token") or "") and scanned.upper() != (m.get("pass_code") or "").upper():
+        with db_conn() as con:
+            other = con.execute(
+                "SELECT pass_code FROM mc_accounts WHERE (qr_token = ? OR UPPER(pass_code) = UPPER(?)) AND phone_digits != ? LIMIT 1",
+                (scanned, scanned, m["phone_digits"]),
+            ).fetchone()
+        if other and other["pass_code"]:
+            return redirect(url_for("member.challenge", connect=other["pass_code"]))
     return render_template("pass.html")
 
 
@@ -679,24 +719,290 @@ def api_alerts_poll():
     return jsonify({"ok": True, "latest_id": int(mx_row["mx"] or 0), "new_alerts": rows})
 
 
-@bp.get("/challenge")
-@member_required
-def challenge():
-    m = _current_member()
-    assert m is not None
+def _build_games_snapshot(m: dict[str, Any]) -> dict[str, Any]:
+    my_phone = m["phone_digits"]
     with db_conn() as con:
+        acc_row = con.execute("SELECT points, game_pin FROM mc_accounts WHERE phone_digits = ?", (my_phone,)).fetchone()
+        my_points = int((acc_row["points"] if acc_row else m.get("points")) or 0)
+        my_pin = str((acc_row["game_pin"] if acc_row else m.get("game_pin")) or "1000")
+
         tasks = [dict(r) for r in con.execute("SELECT * FROM mc_challenges ORDER BY sort_order, id").fetchall()]
         prog_rows = con.execute(
             "SELECT task_key, completed_at, note FROM mc_member_progress WHERE phone_digits = ?",
-            (m["phone_digits"],),
+            (my_phone,),
         ).fetchall()
+
+        zone_wars = [
+            {
+                "zone": r["zone"] or "Unassigned",
+                "total_pts": int(r["total_pts"] or 0),
+                "players": int(r["players"] or 0),
+            }
+            for r in con.execute(
+                """
+                SELECT COALESCE(zone, 'Unassigned') AS zone, SUM(COALESCE(points, 0)) AS total_pts, COUNT(*) AS players
+                FROM mc_accounts
+                WHERE phone_digits != ?
+                GROUP BY COALESCE(zone, 'Unassigned')
+                ORDER BY total_pts DESC, players DESC
+                """,
+                (ADMIN_ACCOUNT_KEY,),
+            ).fetchall()
+        ]
+        leaderboard = [
+            {
+                "full_name": r["full_name"],
+                "zone": r["zone"] or "Delegate",
+                "pass_code": r["pass_code"] or "UDAAN",
+                "points": int(r["points"] or 0),
+            }
+            for r in con.execute(
+                """
+                SELECT full_name, zone, pass_code, COALESCE(points, 0) AS points
+                FROM mc_accounts
+                WHERE phone_digits != ?
+                ORDER BY points DESC, full_name ASC
+                LIMIT 8
+                """,
+                (ADMIN_ACCOUNT_KEY,),
+            ).fetchall()
+        ]
+        recent_conns = [dict(r) for r in con.execute("SELECT * FROM mc_connections ORDER BY id DESC LIMIT 10").fetchall()]
+        my_conns = [
+            dict(r)
+            for r in con.execute(
+                "SELECT * FROM mc_connections WHERE from_phone = ? OR to_phone = ? ORDER BY id DESC",
+                (my_phone, my_phone),
+            ).fetchall()
+        ]
+        trivia_rows = [dict(r) for r in con.execute("SELECT * FROM mc_trivia WHERE is_active = 1 ORDER BY id DESC").fetchall()]
+        ans_rows = {
+            int(r["question_id"]): dict(r)
+            for r in con.execute("SELECT * FROM mc_trivia_answers WHERE phone_digits = ?", (my_phone,)).fetchall()
+        }
+
     done_map = {r["task_key"]: dict(r) for r in prog_rows}
     for t in tasks:
         t["completed"] = t["task_key"] in done_map
         t["completed_at"] = done_map.get(t["task_key"], {}).get("completed_at", "")
         t["note"] = done_map.get(t["task_key"], {}).get("note", "")
     done_cnt = sum(1 for t in tasks if t["completed"])
-    return render_template("challenge.html", tasks=tasks, done_cnt=done_cnt, total_cnt=len(tasks))
+
+    trivia_list = []
+    for q in trivia_rows:
+        qid = int(q["id"])
+        opts = json.loads(q["options_json"])
+        my_a = ans_rows.get(qid)
+        trivia_list.append(
+            {
+                "id": qid,
+                "question": q["question"],
+                "options": opts,
+                "correct_idx": int(q["correct_idx"]),
+                "points": int(q["points"] or 100),
+                "answered": my_a is not None,
+                "my_choice": int(my_a["option_idx"]) if my_a else -1,
+                "is_correct": bool(my_a["is_correct"]) if my_a else False,
+                "points_earned": int(my_a["points_earned"]) if my_a else 0,
+            }
+        )
+
+    return {
+        "my_points": my_points,
+        "my_pin": my_pin,
+        "tasks": tasks,
+        "done_cnt": done_cnt,
+        "total_cnt": len(tasks),
+        "zone_wars": zone_wars,
+        "leaderboard": leaderboard,
+        "recent_conns": recent_conns,
+        "my_conns": my_conns,
+        "trivia_list": trivia_list,
+    }
+
+
+@bp.get("/challenge")
+@bp.get("/games")
+@member_required
+def challenge():
+    m = _current_member()
+    assert m is not None
+    snap = _build_games_snapshot(m)
+    prefill_code = request.args.get("connect", "").strip()
+    return render_template("challenge.html", prefill_code=prefill_code, **snap)
+
+
+@bp.get("/api/games/state")
+@member_required
+def api_games_state():
+    m = _current_member()
+    assert m is not None
+    snap = _build_games_snapshot(m)
+    return jsonify(
+        {
+            "ok": True,
+            "my_points": snap["my_points"],
+            "zone_wars": snap["zone_wars"],
+            "leaderboard": snap["leaderboard"],
+            "recent_conns": snap["recent_conns"][:8],
+            "trivia_count": len(snap["trivia_list"]),
+        }
+    )
+
+
+@bp.post("/games/connect")
+@member_required
+def games_connect():
+    m = _current_member()
+    assert m is not None
+    body_json = request.get_json(silent=True) if request.is_json else None
+    raw_code = str((body_json or {}).get("partner_code") if body_json else request.form.get("partner_code", "")).strip()
+    raw_pin = str((body_json or {}).get("partner_pin") if body_json else request.form.get("partner_pin", "")).strip()
+
+    code_digits = "".join(ch for ch in raw_code if ch.isdigit())
+    clean_pin = "".join(ch for ch in raw_pin if ch.isdigit())
+
+    def _err(msg: str, status: int = 400):
+        if _is_json():
+            return jsonify({"ok": False, "error": msg}), status
+        flash(msg, "error")
+        return redirect(url_for("member.challenge"))
+
+    if not raw_code or len(clean_pin) != 4:
+        return _err("Enter your friend's Pass ID (or phone digits) and their 4-digit Game PIN.")
+
+    with db_conn() as con:
+        candidates = [dict(r) for r in con.execute("SELECT * FROM mc_accounts WHERE phone_digits != ?", (m["phone_digits"],)).fetchall()]
+        target = None
+        for c in candidates:
+            pin_c = str(c.get("game_pin") or "").strip()
+            if len(pin_c) != 4 or not secrets.compare_digest(pin_c, clean_pin):
+                continue
+            c_phone = str(c.get("phone_digits") or "")
+            c_pass = str(c.get("pass_code") or "").upper()
+            c_reg = str(c.get("reg_id") or "")
+            if (
+                raw_code.upper() == c_pass
+                or (code_digits and (code_digits == c_phone or code_digits == c_reg or c_phone.endswith(code_digits) or c_pass.endswith(code_digits)))
+            ):
+                target = c
+                break
+
+        if not target:
+            # Check if user accidentally entered their own details
+            my_pin = str(m.get("game_pin") or "")
+            my_pass = str(m.get("pass_code") or "").upper()
+            if clean_pin == my_pin and (raw_code.upper() == my_pass or (code_digits and m["phone_digits"].endswith(code_digits))):
+                return _err("You cannot connect with yourself — meet another delegate at the event!")
+            return _err("Pass ID or 4-digit Game PIN did not match. Ask your friend to check their Live Game Card!")
+
+        p1, p2 = sorted([m["phone_digits"], target["phone_digits"]])
+        pair_key = f"{p1}:{p2}"
+        already = con.execute("SELECT 1 FROM mc_connections WHERE pair_key = ?", (pair_key,)).fetchone()
+        if already:
+            return _err(f"You already High-Five connected with {target['full_name']}! Meet someone new for points.")
+
+        z1 = (m.get("zone") or "").strip()
+        z2 = (target.get("zone") or "").strip()
+        cross_zone = bool(
+            z1 and z2 and z1.lower() != z2.lower() and z1 not in ("Unassigned", "All Zones") and z2 not in ("Unassigned", "All Zones")
+        )
+        pts = 40 if cross_zone else 20
+        ts = datetime.now().isoformat(timespec="seconds")
+
+        con.execute(
+            """
+            INSERT INTO mc_connections(pair_key, from_phone, from_name, from_zone, to_phone, to_name, to_zone, is_cross_zone, points_awarded, created_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (pair_key, m["phone_digits"], m["full_name"], z1, target["phone_digits"], target["full_name"], z2, 1 if cross_zone else 0, pts, ts),
+        )
+        con.execute("UPDATE mc_accounts SET points = COALESCE(points, 0) + ? WHERE phone_digits IN (?, ?)", (pts, m["phone_digits"], target["phone_digits"]))
+
+        _credit_milestone(con, m["phone_digits"], "connect_1", f"Connected with {target['full_name']}")
+        _credit_milestone(con, target["phone_digits"], "connect_1", f"Connected with {m['full_name']}")
+        if cross_zone:
+            _credit_milestone(con, m["phone_digits"], "cross_zone", f"Cross-Zone match with {target['full_name']} ({z2})")
+            _credit_milestone(con, target["phone_digits"], "cross_zone", f"Cross-Zone match with {m['full_name']} ({z1})")
+
+        new_pts = int(con.execute("SELECT points FROM mc_accounts WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()["points"] or 0)
+
+    if _is_json():
+        return jsonify(
+            {
+                "ok": True,
+                "partner_name": target["full_name"],
+                "partner_zone": target.get("zone") or "Delegate",
+                "is_cross_zone": cross_zone,
+                "points_earned": pts,
+                "my_points": new_pts,
+            }
+        )
+    flash(
+        f"High-Five Connected with {target['full_name']}! +{pts} pts" + (" (Cross-Zone Bonus!)" if cross_zone else ""),
+        "success",
+    )
+    return redirect(url_for("member.challenge"))
+
+
+@bp.post("/games/trivia/<int:qid>/answer")
+@member_required
+def games_trivia_answer(qid: int):
+    m = _current_member()
+    assert m is not None
+    body_json = request.get_json(silent=True) if request.is_json else None
+    raw_idx = body_json.get("option_idx") if body_json and "option_idx" in body_json else request.form.get("option_idx")
+    try:
+        opt_idx = int(raw_idx) if raw_idx is not None else None
+    except (TypeError, ValueError):
+        opt_idx = None
+
+    with db_conn() as con:
+        q = con.execute("SELECT * FROM mc_trivia WHERE id = ? AND is_active = 1", (qid,)).fetchone()
+        if not q:
+            abort(404)
+        opts = json.loads(q["options_json"])
+        if opt_idx is None or opt_idx < 0 or opt_idx >= len(opts):
+            abort(400)
+        already = con.execute(
+            "SELECT * FROM mc_trivia_answers WHERE question_id = ? AND phone_digits = ?",
+            (qid, m["phone_digits"]),
+        ).fetchone()
+        if already:
+            if _is_json():
+                return jsonify({"ok": False, "error": "You already locked in an answer for this trivia question."}), 409
+            flash("You already answered this trivia question!", "info")
+            return redirect(url_for("member.challenge"))
+
+        correct_idx = int(q["correct_idx"])
+        is_correct = opt_idx == correct_idx
+        earned = int(q["points"] or 100) if is_correct else 20
+        ts = datetime.now().isoformat(timespec="seconds")
+        con.execute(
+            """
+            INSERT INTO mc_trivia_answers(question_id, phone_digits, option_idx, is_correct, points_earned, answered_at)
+            VALUES(?, ?, ?, ?, ?, ?)
+            """,
+            (qid, m["phone_digits"], opt_idx, 1 if is_correct else 0, earned, ts),
+        )
+        con.execute("UPDATE mc_accounts SET points = COALESCE(points, 0) + ? WHERE phone_digits = ?", (earned, m["phone_digits"]))
+        _credit_milestone(con, m["phone_digits"], "trivia_play", f"Answered trivia #{qid}")
+        new_pts = int(con.execute("SELECT points FROM mc_accounts WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()["points"] or 0)
+
+    if _is_json():
+        return jsonify(
+            {
+                "ok": True,
+                "qid": qid,
+                "my_choice": opt_idx,
+                "correct_idx": correct_idx,
+                "is_correct": is_correct,
+                "points_earned": earned,
+                "my_points": new_pts,
+            }
+        )
+    flash(f"{'Spot on!' if is_correct else 'Nice try!'} +{earned} pts added to your Zone!", "success" if is_correct else "info")
+    return redirect(url_for("member.challenge"))
 
 
 @bp.post("/challenge/toggle")
@@ -824,6 +1130,7 @@ def poll_vote(pid: int):
             """,
             (pid, m["phone_digits"], opt_idx, datetime.now().isoformat(timespec="seconds")),
         )
+        _credit_milestone(con, m["phone_digits"], "stage_vote", f"Voted in stage poll #{pid}", bonus_pts=25)
         p_votes = con.execute("SELECT option_idx FROM mc_poll_votes WHERE poll_id = ?", (pid,)).fetchall()
     if _is_json():
         total_v = len(p_votes)
@@ -946,13 +1253,8 @@ def memories():
                     datetime.now().isoformat(timespec="seconds"),
                 ),
             )
-            # Automatically credit HIGH FIVE Challenge "memory_wall" task when posting!
-            has_task = con.execute("SELECT 1 FROM mc_challenges WHERE task_key = 'memory_wall'").fetchone()
-            if has_task:
-                con.execute(
-                    "INSERT INTO mc_member_progress(phone_digits, task_key, completed_at, note) VALUES(?, 'memory_wall', ?, 'Shared a memory') ON CONFLICT(phone_digits, task_key) DO NOTHING",
-                    (m["phone_digits"], datetime.now().isoformat(timespec="seconds")),
-                )
+            # Automatically credit HIGH FIVE Challenge "memory_wall" task & +25 pts when posting!
+            _credit_milestone(con, m["phone_digits"], "memory_wall", "Shared a memory", bonus_pts=25)
         flash("Shared to the UDAAN Memory Wall!", "success")
         return redirect(url_for("member.memories"))
 
@@ -1246,6 +1548,34 @@ def manage():
                 con.execute("DELETE FROM mc_poll_votes WHERE poll_id = ?", (pid,))
                 con.execute("DELETE FROM mc_polls WHERE id = ?", (pid,))
             flash("Poll removed.", "success")
+        elif kind == "trivia_add":
+            q = request.form.get("question", "").strip()
+            opts = [o.strip() for o in request.form.get("options", "").splitlines() if o.strip()]
+            corr = request.form.get("correct_idx", type=int) or 0
+            pts = max(10, request.form.get("points", type=int) or 100)
+            if not q or len(opts) < 2:
+                flash("Enter a trivia question and at least 2 options.", "error")
+            else:
+                corr = max(0, min(corr, len(opts) - 1))
+                with db_conn() as con:
+                    con.execute(
+                        "INSERT INTO mc_trivia(question, options_json, correct_idx, points, is_active, created_at) VALUES(?, ?, ?, ?, 1, ?)",
+                        (q, json.dumps(opts), corr, pts, datetime.now().isoformat(timespec="seconds")),
+                    )
+                if request.form.get("notify_all") == "1":
+                    send_immediate_notification(
+                        f"Live Trivia Round (+{pts} pts)!",
+                        q[:160],
+                        category="Conference",
+                        link_url="/games",
+                    )
+                flash("Live Trivia question published!", "success")
+        elif kind == "trivia_delete":
+            tid = request.form.get("id", type=int)
+            with db_conn() as con:
+                con.execute("DELETE FROM mc_trivia_answers WHERE question_id = ?", (tid,))
+                con.execute("DELETE FROM mc_trivia WHERE id = ?", (tid,))
+            flash("Trivia question removed.", "success")
         elif kind == "qna_mark":
             qid = request.form.get("id", type=int)
             with db_conn() as con:
@@ -1296,8 +1626,10 @@ def manage():
         schedule_rows = [dict(r) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id").fetchall()]
         sponsor_rows = [dict(r) for r in con.execute("SELECT * FROM mc_sponsors ORDER BY sort_order, id DESC").fetchall()]
         poll_rows = [dict(r) for r in con.execute("SELECT * FROM mc_polls ORDER BY id DESC").fetchall()]
+        trivia_rows = [dict(r) for r in con.execute("SELECT * FROM mc_trivia ORDER BY id DESC").fetchall()]
         qna_rows = [dict(r) for r in con.execute("SELECT * FROM mc_qna ORDER BY is_answered ASC, upvotes DESC").fetchall()]
         fb_rows = [dict(r) for r in con.execute("SELECT * FROM mc_feedback ORDER BY submitted_at DESC").fetchall()]
+        conns_cnt = int(con.execute("SELECT COUNT(*) AS n FROM mc_connections").fetchone()["n"] or 0)
         accounts_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_accounts WHERE phone_digits != ?", (ADMIN_ACCOUNT_KEY,)).fetchone()["n"]
         push_subs_cnt = int(con.execute("SELECT COUNT(*) AS n FROM mc_push_subscriptions").fetchone()["n"] or 0)
         notif_rows = [dict(r) for r in con.execute("SELECT * FROM mc_notifications ORDER BY CASE WHEN status = 'scheduled' THEN 0 ELSE 1 END, id DESC LIMIT 40").fetchall()]
@@ -1320,6 +1652,8 @@ def manage():
         schedule_rows=schedule_rows,
         sponsor_rows=sponsor_rows,
         poll_rows=poll_rows,
+        trivia_rows=trivia_rows,
+        conns_cnt=conns_cnt,
         qna_rows=qna_rows,
         fb_rows=fb_rows,
         notif_rows=notif_rows,

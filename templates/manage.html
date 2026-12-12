@@ -25,9 +25,9 @@
       <div class="stat-hint">Registered member logins</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">5-Task Finishers</div>
-      <div class="stat-value">{{ finishers|length }}</div>
-      <div class="stat-hint">Completed all 5 tasks</div>
+      <div class="stat-label">Real Handshakes</div>
+      <div class="stat-value">{{ conns_cnt }}</div>
+      <div class="stat-hint">{{ finishers|length }} earned Finisher seal</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">Stage Q&amp;A Items</div>
@@ -243,6 +243,46 @@
             <input type="hidden" name="_csrf" value="{{ csrf }}" />
             <input type="hidden" name="kind" value="poll_delete" />
             <input type="hidden" name="id" value="{{ pr.id }}" />
+            <button type="submit" class="btn btn-outline btn-sm">Delete</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <h3 class="font-display" style="margin:22px 0 10px;font-size:17px;">Launch Live Trivia Round</h3>
+      <form method="post" action="{{ url_for('member.manage') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="trivia_add" />
+        <div class="field"><label>Trivia Question</label><input class="input" type="text" name="question" placeholder="Which desert landmark glows golden?" required /></div>
+        <div class="field"><label>4 Options (one per line)</label><textarea class="textarea" name="options" placeholder="Sonar Quila Fort&#10;Gadisar Lake&#10;Patwon Ki Haveli&#10;Thar Dunes" required></textarea></div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Correct Answer</label>
+            <select class="select" name="correct_idx">
+              <option value="0">Option 1 (First line)</option>
+              <option value="1">Option 2 (Second line)</option>
+              <option value="2">Option 3 (Third line)</option>
+              <option value="3">Option 4 (Fourth line)</option>
+            </select>
+          </div>
+          <div class="field"><label>Points</label><input class="input" type="number" name="points" value="100" min="10" max="500" /></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:12px;">
+          <input type="checkbox" name="notify_all" value="1" /> Notify all phones immediately &#128276;
+        </label>
+        <button type="submit" class="btn btn-primary btn-sm">Launch Trivia Question</button>
+      </form>
+
+      {% if trivia_rows %}
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px;">
+        {% for tr in trivia_rows %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 10px;background:var(--surface-soft);border-radius:10px;font-size:12.5px;">
+          <span><strong>+{{ tr.points }}</strong> &middot; {{ tr.question[:54] }}</span>
+          <form method="post" action="{{ url_for('member.manage') }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}" />
+            <input type="hidden" name="kind" value="trivia_delete" />
+            <input type="hidden" name="id" value="{{ tr.id }}" />
             <button type="submit" class="btn btn-outline btn-sm">Delete</button>
           </form>
         </div>

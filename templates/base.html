@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=5) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=6) }}" />
   {% block extra_head %}{% endblock %}
 </head>
 <body data-csrf="{{ csrf }}" data-latest-alert-id="{{ latest_alert_id or 0 }}">
@@ -38,7 +38,7 @@
         <a class="nav-pill {% if ep == 'member.alerts' %}active{% endif %}" href="{{ url_for('member.alerts') }}">
           Alerts{% if alerts_count %}<span class="bell-count">{{ alerts_count }}</span>{% endif %}
         </a>
-        <a class="nav-pill {% if ep == 'member.challenge' %}active{% endif %}" href="{{ url_for('member.challenge') }}">5-Task Game</a>
+        <a class="nav-pill {% if ep == 'member.challenge' %}active{% endif %}" href="{{ url_for('member.challenge') }}">Live Games</a>
         <a class="nav-pill {% if ep == 'member.stage' %}active{% endif %}" href="{{ url_for('member.stage') }}">Stage</a>
         <a class="nav-pill {% if ep == 'member.memories' %}active{% endif %}" href="{{ url_for('member.memories') }}">Photos</a>
         <a class="nav-pill {% if ep == 'member.sponsors' %}active{% endif %}" href="{{ url_for('member.sponsors') }}">Offers</a>
@@ -116,7 +116,7 @@
         <button type="button" class="btn btn-outline btn-sm" onclick="udaanToggleMore(false)">Close</button>
       </div>
       <div class="more-sheet-grid">
-        <a class="quick-tile" href="{{ url_for('member.challenge') }}"><span class="tile-icon">&#9995;</span><div><div class="tile-title">5-Task Fun Game</div><div class="tile-sub">Unlock Finisher Gift</div></div></a>
+        <a class="quick-tile" href="{{ url_for('member.challenge') }}"><span class="tile-icon">&#127918;</span><div><div class="tile-title">Live Games &amp; Ranks</div><div class="tile-sub">PIN Connect &amp; Rapid Trivia</div></div></a>
         <a class="quick-tile" href="{{ url_for('member.stage') }}"><span class="tile-icon">&#127908;</span><div><div class="tile-title">Stage Polls &amp; Q&amp;A</div><div class="tile-sub">Vote &amp; ask speakers</div></div></a>
         <a class="quick-tile" href="{{ url_for('member.memories') }}"><span class="tile-icon">&#128248;</span><div><div class="tile-title">Photo Wall</div><div class="tile-sub">Upload &amp; HD Vault</div></div></a>
         <a class="quick-tile" href="{{ url_for('member.sponsors') }}"><span class="tile-icon">&#129309;</span><div><div class="tile-title">Partner Offers</div><div class="tile-sub">Sponsors &amp; booths</div></div></a>
@@ -138,7 +138,7 @@
     <div id="photo-lightbox-caption" style="color:rgba(255,255,255,0.88);font-size:13.5px;margin-top:12px;text-align:center;max-width:540px;"></div>
   </div>
 
-  <script src="{{ url_for('static', filename='js/app.js', v=5) }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v=6) }}"></script>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>
