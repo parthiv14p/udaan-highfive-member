@@ -20,8 +20,8 @@
 
     <div class="login-form-pane">
       <span class="badge badge-plum" style="align-self:flex-start;margin-bottom:10px;">Host Control</span>
-      <h1 class="font-display" style="margin:0 0 6px;font-size:25px;font-weight:800;">Enter Studio Password</h1>
-      <p style="margin:0 0 18px;color:var(--muted);font-size:13.5px;">Sign in with your Organizer Studio passphrase.</p>
+      <h1 class="font-display" style="margin:0 0 6px;font-size:25px;font-weight:800;">Enter Admin Password</h1>
+      <p style="margin:0 0 18px;color:var(--muted);font-size:13.5px;">Sign in without a phone number to unlock Organizer Studio and the full Member App view.</p>
 
       <form method="post" action="{{ url_for('member.manage_login') }}">
         <input type="hidden" name="_csrf" value="{{ csrf }}" />

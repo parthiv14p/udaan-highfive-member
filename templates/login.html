@@ -84,6 +84,31 @@
         <span class="muted">Forgot password? Ask Registration Desk to reset.</span>
       </div>
 
+      {% elif step == 'admin' %}
+      <span class="badge badge-plum" style="align-self:flex-start;margin-bottom:10px;">Admin Full Access</span>
+      <h1 class="font-display" style="margin:0 0 6px;font-size:25px;font-weight:800;">Admin Sign In</h1>
+      <p style="margin:0 0 18px;color:var(--muted);font-size:13.5px;">
+        No phone number required. Unlocks both the full Member App &amp; Organizer Event Studio.
+      </p>
+
+      <form method="post" action="{{ url_for('member.login') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="action" value="admin_login" />
+
+        <div class="field">
+          <label for="admin-user">Admin Username</label>
+          <input id="admin-user" class="input" type="text" name="admin_user" value="{{ admin_user_val or 'admin' }}" placeholder="admin" required />
+        </div>
+        <div class="field">
+          <label for="admin-pw">Admin Password</label>
+          <input id="admin-pw" class="input" type="password" name="password" placeholder="Enter your Admin password" required autofocus />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Sign In as Admin &rarr;</button>
+      </form>
+      <div style="margin-top:16px;text-align:center;">
+        <a href="{{ url_for('member.login') }}" style="font-size:13px;font-weight:700;color:var(--plum);">&larr; Back to Delegate Phone Sign In</a>
+      </div>
+
       {% else %}
       <span class="badge badge-gold" style="align-self:flex-start;margin-bottom:10px;">{{ cfg.event_dates or 'Jaisalmer Conference' }}</span>
       <h1 class="font-display" style="margin:0 0 6px;font-size:26px;font-weight:800;">Delegate Sign In</h1>
@@ -103,9 +128,12 @@
         <button type="submit" class="btn btn-primary btn-block">Continue &rarr;</button>
       </form>
 
-      <div style="margin-top:22px;padding-top:16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;">
-        <span class="muted">BoD / Event Crew?</span>
-        <a href="{{ url_for('member.manage_login') }}" style="font-weight:700;color:var(--plum);">Organizer Studio &rarr;</a>
+      <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;">
+        <span class="muted">Admin without a number?</span>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <a href="{{ url_for('member.login', mode='admin') }}" style="font-weight:700;color:var(--plum);">Admin Sign In &rarr;</a>
+          <a href="{{ url_for('member.manage_login') }}" style="font-weight:700;color:var(--ink-2);">Studio</a>
+        </div>
       </div>
       {% endif %}
     </div>

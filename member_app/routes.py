@@ -44,8 +44,48 @@ _RATE_LOCK = __import__("threading").Lock()
 _FAIL_MAP: dict[str, list[float]] = {}
 
 
+ADMIN_ACCOUNT_KEY = "__admin__"
+
+
+def _get_admin_username() -> str:
+    return (
+        os.environ.get("MEMBER_ADMIN_USER", "").strip().lower()
+        or os.environ.get("UDAAN_ADMIN_USER", "").strip().lower()
+        or "admin"
+    )
+
+
 def _get_organizer_password() -> str:
-    return os.environ.get("MEMBER_ADMIN_PASSWORD", "").strip() or "UdaanEvent@2026"
+    return (
+        os.environ.get("MEMBER_ADMIN_PASSWORD", "").strip()
+        or os.environ.get("UDAAN_ADMIN_PASSWORD", "").strip()
+        or "UdaanEvent@2026"
+    )
+
+
+def _ensure_admin_account() -> None:
+    admin_name = os.environ.get("MEMBER_ADMIN_NAME", "").strip() or "Parthiv Patel (Admin)"
+    with db_conn() as con:
+        con.execute(
+            """
+            INSERT INTO mc_accounts (
+                phone_digits, reg_id, pass_code, full_name, slab_name, zone, food, home_club,
+                payment_status, guest_count, partner_name, partner_food, qr_token, password_hash, created_at
+            ) VALUES (?, 0, 'UDAAN-ADMIN', ?, 'Admin · All Access', 'All Zones', 'Regular', 'UDAAN : HIGH FIVE Host', 'Paid', 1, NULL, NULL, 'UDAAN-ADMIN-HOST', 'admin-env-managed', ?)
+            ON CONFLICT(phone_digits) DO NOTHING
+            """,
+            (ADMIN_ACCOUNT_KEY, admin_name, datetime.now().isoformat(timespec="seconds")),
+        )
+
+
+def _start_admin_session() -> None:
+    _ensure_admin_account()
+    session.clear()
+    session.permanent = True
+    session["member_phone"] = ADMIN_ACCOUNT_KEY
+    session["is_organizer"] = True
+    session["is_admin"] = True
+    session["csrf"] = secrets.token_urlsafe(24)
 
 
 def _csrf_token() -> str:
@@ -95,6 +135,8 @@ def _current_member() -> dict[str, Any] | None:
     phone = session.get("member_phone")
     if not phone:
         return None
+    if phone == ADMIN_ACCOUNT_KEY and not session.get("is_admin"):
+        return None
     with db_conn() as con:
         row = con.execute("SELECT * FROM mc_accounts WHERE phone_digits = ?", (phone,)).fetchone()
     if not row:
@@ -103,6 +145,7 @@ def _current_member() -> dict[str, Any] | None:
     parts = [p for p in str(d.get("full_name") or "U").split() if p]
     d["initials"] = ((parts[0][0] + parts[1][0]) if len(parts) >= 2 else (parts[0][:2] if parts else "U")).upper()
     d["avatar_url"] = url_for("member.media_file", filename=d["avatar_file"]) if d.get("avatar_file") else ""
+    d["is_admin"] = d.get("phone_digits") == ADMIN_ACCOUNT_KEY
     return d
 
 
@@ -209,14 +252,35 @@ def login():
     if session.get("member_phone"):
         return redirect(url_for("member.home"))
 
-    step = "phone"
+    step = "admin" if request.args.get("mode") == "admin" else "phone"
     phone_val = ""
+    admin_user_val = _get_admin_username()
     preview_reg: dict[str, Any] | None = None
     existing_name = ""
 
     if request.method == "POST":
         action = request.form.get("action", "check_phone").strip()
+
+        if action == "admin_login":
+            admin_user = request.form.get("admin_user", "").strip().lower() or _get_admin_username()
+            admin_pw = request.form.get("password", "")
+            rl_key = f"{request.remote_addr}:admin"
+            if _check_rate_limit(rl_key):
+                flash("Too many Admin login attempts. Please wait 10 minutes.", "error")
+                return render_template("login.html", step="admin", admin_user_val=admin_user), 429
+            if secrets.compare_digest(admin_user, _get_admin_username()) and secrets.compare_digest(admin_pw, _get_organizer_password()):
+                _clear_fail(rl_key)
+                _start_admin_session()
+                flash("Signed in as Admin (no phone number required). Member App & Organizer Studio unlocked.", "success")
+                return redirect(url_for("member.home"))
+            _add_fail(rl_key)
+            flash("Invalid Admin username or password.", "error")
+            return render_template("login.html", step="admin", admin_user_val=admin_user), 401
+
         raw_phone = request.form.get("phone", "").strip()
+        if action == "check_phone" and raw_phone.lower() == _get_admin_username():
+            return render_template("login.html", step="admin", admin_user_val=raw_phone.lower())
+
         phone_digits = normalize_phone_last10(raw_phone)
         phone_val = phone_digits
         rl_key = f"{request.remote_addr}:{phone_digits}"
@@ -327,12 +391,14 @@ def login():
             session["csrf"] = secrets.token_urlsafe(24)
             return redirect(url_for("member.home"))
 
-    return render_template("login.html", step=step, phone_val=phone_val)
+    return render_template("login.html", step=step, phone_val=phone_val, admin_user_val=admin_user_val)
 
 
 @bp.get("/logout")
 def logout():
     session.pop("member_phone", None)
+    session.pop("is_organizer", None)
+    session.pop("is_admin", None)
     return redirect(url_for("member.login"))
 
 
@@ -393,7 +459,8 @@ def certificate_png():
     with db_conn() as con:
         done = con.execute("SELECT COUNT(*) AS n FROM mc_member_progress WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()["n"]
     buf = render_certificate_png(m, get_cfg("cert_signoff", "UDAAN : HIGH FIVE Host Committee"), challenge_done=int(done or 0))
-    return send_file(buf, mimetype="image/png", as_attachment=False, download_name=f"UDAAN-Certificate-{m['phone_digits'][-4:]}.png")
+    code_sfx = "ADMIN" if m.get("is_admin") else m["phone_digits"][-4:]
+    return send_file(buf, mimetype="image/png", as_attachment=False, download_name=f"UDAAN-Certificate-{code_sfx}.png")
 
 
 @bp.get("/schedule")
@@ -709,6 +776,9 @@ def profile():
     if request.method == "POST":
         kind = request.form.get("kind", "bio")
         if kind == "password":
+            if m.get("is_admin"):
+                flash("Admin password is controlled by MEMBER_ADMIN_PASSWORD in Render Environment settings.", "info")
+                return redirect(url_for("member.profile"))
             old_pw = request.form.get("old", "")
             new_pw = request.form.get("new", "")
             if not check_password_hash(m["password_hash"], old_pw):
@@ -747,22 +817,31 @@ def profile():
 
 @bp.route("/manage/login", methods=["GET", "POST"])
 def manage_login():
-    if session.get("is_organizer"):
+    if session.get("is_organizer") and session.get("member_phone"):
         return redirect(url_for("member.manage"))
     if request.method == "POST":
+        rl_key = f"{request.remote_addr}:manage"
+        if _check_rate_limit(rl_key):
+            flash("Too many login attempts. Please wait 10 minutes.", "error")
+            return render_template("manage_login.html"), 429
         pw = request.form.get("password", "")
         if secrets.compare_digest(pw, _get_organizer_password()):
-            session["is_organizer"] = True
-            flash("Organizer Event Studio unlocked.", "success")
+            _clear_fail(rl_key)
+            _start_admin_session()
+            flash("Admin access & Organizer Event Studio unlocked (no phone number needed).", "success")
             return redirect(url_for("member.manage"))
-        flash("Incorrect Organizer password.", "error")
+        _add_fail(rl_key)
+        flash("Incorrect Admin / Organizer password.", "error")
     return render_template("manage_login.html")
 
 
 @bp.get("/manage/logout")
 def manage_logout():
     session.pop("is_organizer", None)
-    return redirect(url_for("member.home"))
+    session.pop("is_admin", None)
+    if session.get("member_phone") == ADMIN_ACCOUNT_KEY:
+        session.pop("member_phone", None)
+    return redirect(url_for("member.login") if not session.get("member_phone") else url_for("member.home"))
 
 
 @bp.route("/manage", methods=["GET", "POST"])
@@ -893,7 +972,7 @@ def manage():
         poll_rows = [dict(r) for r in con.execute("SELECT * FROM mc_polls ORDER BY id DESC").fetchall()]
         qna_rows = [dict(r) for r in con.execute("SELECT * FROM mc_qna ORDER BY is_answered ASC, upvotes DESC").fetchall()]
         fb_rows = [dict(r) for r in con.execute("SELECT * FROM mc_feedback ORDER BY submitted_at DESC").fetchall()]
-        accounts_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_accounts").fetchone()["n"]
+        accounts_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_accounts WHERE phone_digits != ?", (ADMIN_ACCOUNT_KEY,)).fetchone()["n"]
         finishers = [
             dict(r)
             for r in con.execute(
@@ -901,9 +980,11 @@ def manage():
                 SELECT a.full_name, a.phone_digits, a.zone, a.slab_name, COUNT(p.task_key) AS done_cnt
                 FROM mc_accounts a
                 JOIN mc_member_progress p ON p.phone_digits = a.phone_digits
+                WHERE a.phone_digits != ?
                 GROUP BY a.phone_digits, a.full_name, a.zone, a.slab_name
                 HAVING COUNT(p.task_key) >= 5
-                """
+                """,
+                (ADMIN_ACCOUNT_KEY,),
             ).fetchall()
         ]
     return render_template(

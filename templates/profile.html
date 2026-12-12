@@ -53,6 +53,14 @@
     </section>
 
     <section class="card card-elevated">
+      {% if member.is_admin %}
+      <span class="badge badge-plum" style="margin-bottom:8px;">Admin Session (No Phone Required)</span>
+      <h2 class="font-display" style="margin:0 0 6px;font-size:19px;">Admin Security &amp; Studio</h2>
+      <p class="muted" style="margin:0 0 16px;font-size:13.5px;line-height:1.5;">
+        You are signed in via your Admin credentials without a phone number. Your Admin password is controlled by <span class="mono">MEMBER_ADMIN_PASSWORD</span> on Render.
+      </p>
+      <a class="btn btn-primary" href="{{ url_for('member.manage') }}">Open Organizer Studio &rarr;</a>
+      {% else %}
       <h2 class="font-display" style="margin:0 0 6px;font-size:19px;">Change Password</h2>
       <p class="muted" style="margin:0 0 16px;font-size:13.5px;">Update the password linked to your mobile number (<span class="mono">{{ member.phone_digits }}</span>).</p>
 
@@ -70,6 +78,7 @@
         </div>
         <button type="submit" class="btn btn-outline">Update Password</button>
       </form>
+      {% endif %}
     </section>
   </div>
 </main>

@@ -54,7 +54,7 @@
         {% endif %}
         <div style="display:flex;justify-content:space-between;gap:12px;">
           <span class="muted" style="font-size:13px;">Registered Mobile</span>
-          <strong class="mono">{{ member.phone_digits }}</strong>
+          <strong class="mono">{{ 'Admin Access (No Phone)' if member.is_admin else member.phone_digits }}</strong>
         </div>
       </div>
 

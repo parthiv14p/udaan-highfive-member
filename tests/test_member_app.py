@@ -308,6 +308,7 @@ class MemberAppTestCase(unittest.TestCase):
         r_ok = client.post("/manage/login", data={"_csrf": csrf, "password": "StudioPass@123"}, follow_redirects=True)
         self.assertEqual(r_ok.status_code, 200)
         self.assertIn("Organizer Event Studio", r_ok.get_data(as_text=True))
+        csrf = self._get_csrf(r_ok.get_data(as_text=True))
 
         # Import fallback CSV roster
         r_csv = client.post(
@@ -344,9 +345,67 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertIn("Reset login for 9825011223", r_rst.get_data(as_text=True))
 
         # Check fresh login shows Create Password for Aarav again
-        client.get("/manage/logout")
+        r_out = client.get("/manage/logout", follow_redirects=True)
+        csrf = self._get_csrf(r_out.get_data(as_text=True))
         r_chk = client.post("/login", data={"_csrf": csrf, "action": "check_phone", "phone": "9825011223"})
         self.assertIn("Create Your Password", r_chk.get_data(as_text=True))
+
+    def test_05_admin_access_without_phone_number(self):
+        client = self.app.test_client()
+        r = client.get("/login")
+        csrf = self._get_csrf(r.get_data(as_text=True))
+
+        # Typing 'admin' directly in /login jumps to Admin Sign In screen
+        r_admin_step = client.post("/login", data={"_csrf": csrf, "action": "check_phone", "phone": "admin"})
+        self.assertIn("Admin Sign In", r_admin_step.get_data(as_text=True))
+        self.assertIn("No phone number required", r_admin_step.get_data(as_text=True))
+
+        # Dedicated ?mode=admin query works too
+        r_mode = client.get("/login?mode=admin")
+        self.assertEqual(r_mode.status_code, 200)
+        self.assertIn("Admin Sign In", r_mode.get_data(as_text=True))
+
+        # Wrong password rejected
+        r_bad = client.post(
+            "/login",
+            data={"_csrf": csrf, "action": "admin_login", "admin_user": "admin", "password": "wrong-password"},
+        )
+        self.assertEqual(r_bad.status_code, 401)
+        self.assertIn("Invalid Admin username or password", r_bad.get_data(as_text=True))
+
+        # Correct Admin password signs into full Member App + Studio without any phone number
+        r_ok = client.post(
+            "/login",
+            data={"_csrf": csrf, "action": "admin_login", "admin_user": "admin", "password": "StudioPass@123"},
+            follow_redirects=True,
+        )
+        home_html = r_ok.get_data(as_text=True)
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertIn("UDAAN-ADMIN", home_html)
+        self.assertIn('href="/manage"', home_html)
+
+        for path in ("/", "/pass", "/schedule", "/challenge", "/stage", "/memories", "/sponsors", "/certificate", "/feedback", "/profile", "/manage"):
+            resp = client.get(path)
+            self.assertEqual(resp.status_code, 200, f"Admin GET {path} failed with {resp.status_code}")
+
+        self.assertIn("Admin Access (No Phone)", client.get("/pass").get_data(as_text=True))
+        self.assertIn("Admin Session (No Phone Required)", client.get("/profile").get_data(as_text=True))
+
+        cert_png = client.get("/certificate.png")
+        self.assertEqual(cert_png.status_code, 200)
+        self.assertTrue(cert_png.data.startswith(b"\x89PNG"))
+        cert_png.close()
+
+        # Signing out clears both member and organizer admin flags
+        client.get("/logout", follow_redirects=True)
+        self.assertEqual(client.get("/manage").status_code, 302)
+
+        # Signing in via /manage/login also unlocks Member View without a phone number
+        r_ml = client.get("/manage/login")
+        csrf_ml = self._get_csrf(r_ml.get_data(as_text=True))
+        client.post("/manage/login", data={"_csrf": csrf_ml, "password": "StudioPass@123"}, follow_redirects=True)
+        self.assertEqual(client.get("/").status_code, 200)
+        self.assertIn("UDAAN-ADMIN", client.get("/").get_data(as_text=True))
 
 
 if __name__ == "__main__":
