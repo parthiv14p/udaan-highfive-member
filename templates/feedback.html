@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Feedback — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <div class="page-head">
+    <div>
+      <h1>Conference Feedback</h1>
+      <p>Tell us how UDAAN : HIGH FIVE felt and suggest ideas for the next District Conference.</p>
+    </div>
+    {% if my_fb %}
+    <span class="badge badge-emerald">Submitted ({{ my_fb.rating }}/5 &#9733;)</span>
+    {% endif %}
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <section class="card card-elevated">
+      <form method="post" action="{{ url_for('member.feedback') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        {% set current_rating = my_fb.rating if my_fb else 5 %}
+        <input type="hidden" id="feedback-rating-input" name="rating" value="{{ current_rating }}" />
+
+        <div class="field">
+          <label>Overall Experience Rating</label>
+          <div class="star-row" role="radiogroup" aria-label="Rating out of 5">
+            {% for i in range(1, 6) %}
+            <button type="button" class="star-btn {{ 'active' if i <= current_rating else '' }}" data-star="{{ i }}" onclick="udaanSelectStars({{ i }})" aria-label="{{ i }} stars">&#9733;</button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="fav-moment">Favorite Session / Memory</label>
+          <input id="fav-moment" class="input" type="text" name="favorite_moment" maxlength="200" value="{{ my_fb.favorite_moment if my_fb else '' }}" placeholder="e.g., Desert Gala Night, Keynote, Fellowship" />
+        </div>
+
+        <div class="field">
+          <label for="fb-suggestion">Suggestions for Future Conferences</label>
+          <textarea id="fb-suggestion" class="textarea" name="suggestion" maxlength="300" placeholder="What did you love most or wish we add next year?">{{ my_fb.suggestion if my_fb else '' }}</textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary">{{ 'Update My Feedback' if my_fb else 'Submit Feedback' }}</button>
+      </form>
+    </section>
+
+    <aside class="card">
+      <h2 class="font-display" style="margin:0 0 8px;font-size:19px;">Every Voice Shapes UDAAN</h2>
+      <p class="muted" style="margin:0 0 14px;font-size:14px;line-height:1.55;">
+        Your honest feedback goes directly to the District Conference Chair &amp; Organizing BoD. You can update your response anytime before closing night.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <a class="btn btn-gold" href="{{ url_for('member.certificate') }}">&#127942; Grab Participation Certificate</a>
+        <a class="btn btn-outline" href="{{ url_for('member.memories') }}">&#128248; Post Best Photos to Wall</a>
+      </div>
+    </aside>
+  </div>
+</main>
+{% endblock %}

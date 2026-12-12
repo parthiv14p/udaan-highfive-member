@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}My Delegate Pass — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <div class="page-head">
+    <div>
+      <h1>Official Digital Delegate Pass</h1>
+      <p>Keep this QR ready at the Jaisalmer hospitality desk or share directly to WhatsApp.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-primary" onclick="udaanShareImage('{{ url_for('member.digital_pass_png') }}', 'UDAAN-Pass-{{ member.pass_code }}.png', 'UDAAN : HIGH FIVE Pass', 'My official UDAAN : HIGH FIVE Delegate Pass ({{ member.pass_code }})')">
+        &#128228; Share Pass PNG
+      </button>
+      <a class="btn btn-outline" href="{{ url_for('member.digital_pass_png') }}" download="UDAAN-Pass-{{ member.pass_code }}.png">
+        &#11015; Download PNG
+      </a>
+    </div>
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <div class="media-preview-box">
+      <img src="{{ url_for('member.digital_pass_png') }}" alt="UDAAN Delegate Pass {{ member.pass_code }}" />
+    </div>
+
+    <div class="card card-elevated">
+      <span class="badge {{ 'badge-emerald' if member.payment_status == 'Paid' else 'badge-gold' }}">{{ member.payment_status }}</span>
+      <h2 class="font-display" style="margin:10px 0 4px;font-size:24px;">{{ member.full_name }}</h2>
+      <div class="mono muted" style="font-size:14px;font-weight:700;">{{ member.pass_code }}</div>
+
+      <div style="margin-top:18px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);">
+          <span class="muted" style="font-size:13px;">Registration Slab</span>
+          <strong>{{ member.slab_name }}</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);">
+          <span class="muted" style="font-size:13px;">Zone</span>
+          <strong>{{ member.zone or 'N/A' }}</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);">
+          <span class="muted" style="font-size:13px;">Dining Preference</span>
+          <strong>{{ member.food }}</strong>
+        </div>
+        {% if member.home_club %}
+        <div style="display:flex;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);">
+          <span class="muted" style="font-size:13px;">Home Club</span>
+          <strong>{{ member.home_club }}</strong>
+        </div>
+        {% endif %}
+        {% if member.guest_count == 2 and member.partner_name %}
+        <div style="display:flex;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line);">
+          <span class="muted" style="font-size:13px;">Couple Partner</span>
+          <strong>{{ member.partner_name }} ({{ member.partner_food }})</strong>
+        </div>
+        {% endif %}
+        <div style="display:flex;justify-content:space-between;gap:12px;">
+          <span class="muted" style="font-size:13px;">Registered Mobile</span>
+          <strong class="mono">{{ member.phone_digits }}</strong>
+        </div>
+      </div>
+
+      <div style="margin-top:20px;padding:12px 14px;background:var(--surface-soft);border:1px solid var(--line);border-radius:12px;font-size:12.5px;color:var(--muted);">
+        Need help at the venue? Reach <strong>{{ cfg.helpline_name or 'Hospitality Desk' }}</strong> at <span class="mono">{{ cfg.helpline_phone or '+91 98250 00000' }}</span>.
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}

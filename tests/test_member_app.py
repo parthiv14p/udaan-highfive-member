@@ -1,0 +1,353 @@
+from __future__ import annotations
+
+import io
+import os
+import re
+import shutil
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+
+class _MockHttpResp:
+    def __init__(self, status_code: int, payload: dict):
+        self.status_code = status_code
+        self.ok = 200 <= status_code < 400
+        self._payload = payload
+
+    def json(self) -> dict:
+        return self._payload
+
+
+class MemberAppTestCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp_dir = tempfile.mkdtemp(prefix="udaan_member_test_")
+        cls.hub_db_path = os.path.join(cls.tmp_dir, "hub_source.db")
+
+        # Create a minimal realistic UDAAN HUB SQLite database to test HUB_DB_PATH verification
+        hcon = sqlite3.connect(cls.hub_db_path)
+        hcon.execute("CREATE TABLE slabs (id INTEGER PRIMARY KEY, name TEXT)")
+        hcon.execute("INSERT INTO slabs (id, name) VALUES (1, 'OG Gang'), (2, 'Early Bird')")
+        hcon.execute(
+            """
+            CREATE TABLE registrations (
+                id INTEGER PRIMARY KEY,
+                slab_id INTEGER,
+                name TEXT,
+                phone TEXT,
+                payment_status TEXT,
+                zone TEXT,
+                food TEXT,
+                home_club TEXT,
+                guest_count INTEGER,
+                partner_name TEXT,
+                partner_food TEXT,
+                qr_token TEXT
+            )
+            """
+        )
+        hcon.execute(
+            """
+            INSERT INTO registrations (id, slab_id, name, phone, payment_status, zone, food, home_club, guest_count, partner_name, partner_food, qr_token)
+            VALUES
+              (12, 1, 'Aarav Shah', '+91 98250 11223', 'Paid', '2', 'Regular', 'Rotaract Baroda', 1, '', '', 'qr-aarav-12'),
+              (13, 2, 'Blocked Person', '9825099887', 'Rejected', '1', 'Jain', 'Rotaract Surat', 1, '', '', 'qr-blocked-13')
+            """
+        )
+        hcon.commit()
+        hcon.close()
+
+        os.environ["MEMBER_DATA_DIR"] = cls.tmp_dir
+        os.environ["HUB_DB_PATH"] = cls.hub_db_path
+        os.environ["MEMBER_ADMIN_PASSWORD"] = "StudioPass@123"
+        os.environ.pop("DATABASE_URL", None)
+        os.environ.pop("MEMBER_DATABASE_URL", None)
+
+        import sys
+        app_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        if app_root not in sys.path:
+            sys.path.insert(0, app_root)
+
+        import app as member_flask_app
+        cls.flask_module = member_flask_app
+        cls.app = member_flask_app.app
+        cls.app.config["TESTING"] = True
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree(cls.tmp_dir, ignore_errors=True)
+
+    def _get_csrf(self, html: str) -> str:
+        m = re.search(r'name="_csrf"\s+value="([^"]+)"', html)
+        self.assertIsNotNone(m, "Expected hidden CSRF input on page")
+        return m.group(1)
+
+    def _make_jpeg_bytes(self, color=(190, 45, 110)) -> io.BytesIO:
+        buf = io.BytesIO()
+        Image.new("RGB", (180, 120), color=color).save(buf, format="JPEG")
+        buf.seek(0)
+        return buf
+
+    def test_01_unregistered_and_rejected_phone_blocked(self):
+        client = self.app.test_client()
+        r = client.get("/login")
+        self.assertEqual(r.status_code, 200)
+        csrf = self._get_csrf(r.get_data(as_text=True))
+
+        # Unknown mobile number
+        r_unknown = client.post("/login", data={"_csrf": csrf, "action": "check_phone", "phone": "9111122222"})
+        html = r_unknown.get_data(as_text=True)
+        self.assertIn("not registered on UDAAN HUB yet", html)
+
+        # Rejected registration on Hub must also be denied
+        r_rej = client.post("/login", data={"_csrf": csrf, "action": "check_phone", "phone": "9825099887"})
+        html_rej = r_rej.get_data(as_text=True)
+        self.assertIn("not registered on UDAAN HUB yet", html_rej)
+
+    def test_02_first_time_create_password_and_all_member_pages(self):
+        client = self.app.test_client()
+        r = client.get("/login")
+        csrf = self._get_csrf(r.get_data(as_text=True))
+
+        # Step 1: Enter registered phone -> verified & shown Create Password screen
+        r_check = client.post("/login", data={"_csrf": csrf, "action": "check_phone", "phone": "9825011223"})
+        html = r_check.get_data(as_text=True)
+        self.assertIn("Create Your Password", html)
+        self.assertIn("Aarav Shah", html)
+        self.assertIn("UDAAN-0012", html)
+
+        # Mismatched passwords stay on create_password screen
+        r_mis = client.post(
+            "/login",
+            data={
+                "_csrf": csrf,
+                "action": "create_password",
+                "phone": "9825011223",
+                "password": "pass1",
+                "confirm_password": "pass2",
+            },
+        )
+        self.assertIn("do not match", r_mis.get_data(as_text=True))
+
+        # Step 2: Create password -> lands inside Member App
+        r_create = client.post(
+            "/login",
+            data={
+                "_csrf": csrf,
+                "action": "create_password",
+                "phone": "9825011223",
+                "password": "aarav@highfive",
+                "confirm_password": "aarav@highfive",
+            },
+            follow_redirects=True,
+        )
+        home_html = r_create.get_data(as_text=True)
+        self.assertEqual(r_create.status_code, 200)
+        self.assertIn("Namaste, Aarav Shah!", home_html)
+        self.assertIn("UDAAN-0012", home_html)
+
+        # Verify Pass, Certificate, Schedule, Sponsors, Health, Manifest & Service Worker
+        for path in ("/", "/pass", "/certificate", "/schedule", "/challenge", "/stage", "/memories", "/sponsors", "/feedback", "/profile", "/health", "/manifest.webmanifest", "/service-worker.js"):
+            resp = client.get(path)
+            status = resp.status_code
+            resp.close()
+            self.assertEqual(status, 200, f"GET {path} returned {status}")
+
+        pass_png = client.get("/pass.png")
+        self.assertEqual(pass_png.status_code, 200)
+        self.assertEqual(pass_png.mimetype, "image/png")
+        self.assertTrue(pass_png.data.startswith(b"\x89PNG"))
+
+        cert_png = client.get("/certificate.png")
+        self.assertEqual(cert_png.status_code, 200)
+        self.assertEqual(cert_png.mimetype, "image/png")
+        self.assertTrue(cert_png.data.startswith(b"\x89PNG"))
+
+        # Interactive HIGH FIVE Challenge: complete all 5 seeded tasks
+        ch_html = client.get("/challenge").get_data(as_text=True)
+        csrf = self._get_csrf(ch_html)
+        task_keys = re.findall(r'name="task_key"\s+value="([^"]+)"', ch_html)
+        self.assertGreaterEqual(len(task_keys), 5)
+        for tk in task_keys:
+            resp = client.post("/challenge/toggle", data={"_csrf": csrf, "task_key": tk, "note": "Completed!"}, follow_redirects=True)
+            self.assertEqual(resp.status_code, 200)
+        cert_html = client.get("/certificate").get_data(as_text=True)
+        self.assertIn("HIGH FIVE FINISHER", cert_html)
+
+        # Stage Polls + Q&A
+        st_html = client.get("/stage").get_data(as_text=True)
+        poll_match = re.search(r'action="/polls/(\d+)/vote"', st_html)
+        self.assertIsNotNone(poll_match)
+        pid = poll_match.group(1)
+        client.post(f"/polls/{pid}/vote", data={"_csrf": csrf, "option_idx": "0"}, follow_redirects=True)
+        r_qna = client.post("/qna/ask", data={"_csrf": csrf, "question": "Big shoutout to Zone 2!"}, follow_redirects=True)
+        qna_html = r_qna.get_data(as_text=True)
+        self.assertIn("Big shoutout to Zone 2!", qna_html)
+        q_match = re.search(r'action="/qna/(\d+)/upvote"', qna_html)
+        self.assertIsNotNone(q_match)
+        client.post(f"/qna/{q_match.group(1)}/upvote", data={"_csrf": csrf}, follow_redirects=True)
+
+        # Memory Wall upload + like
+        r_mem = client.post(
+            "/memories",
+            data={"_csrf": csrf, "caption": "Golden Fort vibes!", "photo": (self._make_jpeg_bytes(), "fort.jpg")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        mem_html = r_mem.get_data(as_text=True)
+        self.assertIn("Golden Fort vibes!", mem_html)
+        m_img = re.search(r'src="(/media/[^"]+)"', mem_html)
+        self.assertIsNotNone(m_img)
+        media_resp = client.get(m_img.group(1))
+        self.assertEqual(media_resp.status_code, 200)
+        m_like = re.search(r'action="/memories/(\d+)/like"', mem_html)
+        self.assertIsNotNone(m_like)
+        client.post(f"/memories/{m_like.group(1)}/like", data={"_csrf": csrf}, follow_redirects=True)
+
+        # Feedback + Profile
+        r_fb = client.post(
+            "/feedback",
+            data={"_csrf": csrf, "rating": "5", "favorite_moment": "Desert Gala", "suggestion": "More photography booths!"},
+            follow_redirects=True,
+        )
+        self.assertIn("Submitted (5/5", r_fb.get_data(as_text=True))
+
+        r_prof = client.post(
+            "/profile",
+            data={
+                "_csrf": csrf,
+                "kind": "bio",
+                "bio": "Loving Jaisalmer!",
+                "instagram_handle": "@aarav_udaan",
+                "avatar": (self._make_jpeg_bytes((40, 120, 200)), "avatar.jpg"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertIn("aarav_udaan", r_prof.get_data(as_text=True))
+
+        # Sign out & sign back in with existing password
+        client.get("/logout", follow_redirects=True)
+        r_login2 = client.get("/login")
+        csrf2 = self._get_csrf(r_login2.get_data(as_text=True))
+        r_check2 = client.post("/login", data={"_csrf": csrf2, "action": "check_phone", "phone": "9825011223"})
+        self.assertIn("Welcome Back", r_check2.get_data(as_text=True))
+
+        r_bad = client.post("/login", data={"_csrf": csrf2, "action": "verify_password", "phone": "9825011223", "password": "wrong"})
+        self.assertIn("Incorrect password", r_bad.get_data(as_text=True))
+
+        r_good = client.post(
+            "/login",
+            data={"_csrf": csrf2, "action": "verify_password", "phone": "9825011223", "password": "aarav@highfive"},
+            follow_redirects=True,
+        )
+        self.assertIn("Namaste, Aarav Shah!", r_good.get_data(as_text=True))
+
+    def test_03_http_bridge_lookup_and_sponsor_sync(self):
+        client = self.app.test_client()
+        r = client.get("/login")
+        csrf = self._get_csrf(r.get_data(as_text=True))
+
+        def fake_get(url, params=None, headers=None, timeout=6):
+            if "/api/bridge/member-lookup" in url:
+                return _MockHttpResp(
+                    200,
+                    {
+                        "ok": True,
+                        "found": True,
+                        "member": {
+                            "reg_id": 77,
+                            "pass_code": "UDAAN-0077",
+                            "name": "Meera Joshi",
+                            "phone": "9876543210",
+                            "slab_name": "VIP Couple",
+                            "zone": "Zone 3",
+                            "food": "Jain",
+                            "home_club": "Rotaract Anand",
+                            "payment_status": "Paid",
+                            "guest_count": 2,
+                            "partner_name": "Dev Joshi",
+                            "partner_food": "Regular",
+                            "qr_token": "qr-meera-77",
+                        },
+                    },
+                )
+            if "/api/bridge/sponsors" in url:
+                return _MockHttpResp(
+                    200,
+                    {
+                        "ok": True,
+                        "sponsors": [
+                            {"name": "Desert Royals Jewels", "tier": "Title Sponsor"}
+                        ],
+                    },
+                )
+            return _MockHttpResp(404, {})
+
+        with patch.dict(os.environ, {"HUB_API_URL": "https://hub.example.org", "HUB_BRIDGE_TOKEN": "bridge-secret"}):
+            with patch("member_app.services.requests.get", side_effect=fake_get):
+                r_chk = client.post("/login", data={"_csrf": csrf, "action": "check_phone", "phone": "9876543210"})
+                html = r_chk.get_data(as_text=True)
+                self.assertIn("Meera Joshi", html)
+                self.assertIn("UDAAN-0077", html)
+
+                from member_app.services import sync_sponsors_from_hub
+                hub_sponsors = sync_sponsors_from_hub()
+                self.assertEqual(len(hub_sponsors), 1)
+                self.assertEqual(hub_sponsors[0]["name"], "Desert Royals Jewels")
+
+    def test_04_organizer_studio_controls_and_password_reset(self):
+        client = self.app.test_client()
+        r = client.get("/manage/login")
+        csrf = self._get_csrf(r.get_data(as_text=True))
+
+        r_ok = client.post("/manage/login", data={"_csrf": csrf, "password": "StudioPass@123"}, follow_redirects=True)
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertIn("Organizer Event Studio", r_ok.get_data(as_text=True))
+
+        # Import fallback CSV roster
+        r_csv = client.post(
+            "/manage",
+            data={
+                "_csrf": csrf,
+                "kind": "roster_csv",
+                "roster_csv": "Phone,Name,Slab,Zone,Food,Home Club,Payment Status,ID\n9000011111,Kabir Rao,Early Bird,1,Jain,Rotaract Surat,Paid,UDAAN-0099\n",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn("Loaded 1 verified member phone(s)", r_csv.get_data(as_text=True))
+
+        # Add sponsor + schedule + poll via Studio
+        client.post(
+            "/manage",
+            data={"_csrf": csrf, "kind": "poll_add", "question": "Next meetup city?", "options": "Udaipur\nGoa\nDaman"},
+            follow_redirects=True,
+        )
+        client.post(
+            "/manage",
+            data={"_csrf": csrf, "kind": "schedule_add", "day_label": "Day 2", "time_range": "08:00 PM", "title": "Afterparty DJ", "venue": "Sand Dunes"},
+            follow_redirects=True,
+        )
+        r_sp = client.post(
+            "/manage",
+            data={"_csrf": csrf, "kind": "sponsor_add", "name": "Marwar Silks", "tier": "Gold Partner", "offer_text": "Free Stole"},
+            follow_redirects=True,
+        )
+        self.assertIn("Marwar Silks", r_sp.get_data(as_text=True))
+
+        # Reset Aarav's password -> verify Aarav gets Create Password flow again
+        r_rst = client.post("/manage", data={"_csrf": csrf, "kind": "member_reset_pw", "phone": "9825011223"}, follow_redirects=True)
+        self.assertIn("Reset login for 9825011223", r_rst.get_data(as_text=True))
+
+        # Check fresh login shows Create Password for Aarav again
+        client.get("/manage/logout")
+        r_chk = client.post("/login", data={"_csrf": csrf, "action": "check_phone", "phone": "9825011223"})
+        self.assertIn("Create Your Password", r_chk.get_data(as_text=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

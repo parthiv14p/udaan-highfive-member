@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}My Certificate — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <div class="page-head">
+    <div>
+      <h1>Digital Participation Certificate</h1>
+      <p>Personalised keepsake signed by {{ cfg.cert_signoff or 'Team UDAAN · District Conference' }}.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-primary" onclick="udaanShareImage('{{ url_for('member.certificate_png') }}', 'UDAAN-Certificate-{{ member.pass_code }}.png', 'UDAAN : HIGH FIVE Certificate', 'Proud participant at {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}!')">
+        &#128228; Share Certificate
+      </button>
+      <a class="btn btn-outline" href="{{ url_for('member.certificate_png') }}" download="UDAAN-Certificate-{{ member.pass_code }}.png">
+        &#11015; Download PNG
+      </a>
+    </div>
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <div class="media-preview-box">
+      <img src="{{ url_for('member.certificate_png') }}" alt="Certificate for {{ member.full_name }}" />
+    </div>
+
+    <div class="card card-elevated">
+      {% if challenge_done >= 5 %}
+        <span class="badge badge-emerald">&#127942; HIGH FIVE FINISHER (5/5)</span>
+      {% else %}
+        <span class="badge badge-gold">Verified Conference Delegate ({{ challenge_done }}/5 Tasks Done)</span>
+      {% endif %}
+
+      <h2 class="font-display" style="margin:12px 0 8px;font-size:22px;">{{ member.full_name }}</h2>
+      <p style="margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.55;">
+        {% if challenge_done >= 5 %}
+          Congratulations! Your certificate proudly carries the <strong>HIGH FIVE FINISHER</strong> seal for completing all five conference challenges.
+        {% else %}
+          Complete all 5 tasks on the <a href="{{ url_for('member.challenge') }}" style="color:var(--plum);font-weight:700;">HIGH FIVE Challenge</a> to upgrade your certificate seal to <strong>HIGH FIVE FINISHER</strong>!
+        {% endif %}
+      </p>
+
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <a class="btn btn-gold" href="{{ url_for('member.challenge') }}">View HIGH FIVE Tasks &rarr;</a>
+        <a class="btn btn-outline" href="{{ url_for('member.feedback') }}">Share Conference Feedback &rarr;</a>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}

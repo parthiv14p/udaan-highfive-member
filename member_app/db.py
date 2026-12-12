@@ -1,0 +1,437 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any, Iterator
+
+from .config import DB_PATH
+
+_PG_POOL: dict[str, Any] = {}
+_PG_LOCK = threading.Lock()
+_CFG_LOCK = threading.Lock()
+_CFG_CACHE: dict[str, str] = {}
+_CFG_LOADED = False
+
+
+def get_database_url() -> str:
+    raw = os.environ.get("MEMBER_DATABASE_URL", "").strip() or os.environ.get("DATABASE_URL", "").strip()
+    if raw.startswith("postgres://"):
+        raw = "postgresql://" + raw[len("postgres://") :]
+    return raw
+
+
+def is_postgres() -> bool:
+    return bool(get_database_url())
+
+
+def _qmark_to_pyformat(sql: str) -> str:
+    escaped = sql.replace("%", "%%")
+    out: list[str] = []
+    in_single = False
+    for i, ch in enumerate(escaped):
+        if ch == "'" and not (i > 0 and escaped[i - 1] == "\\"):
+            in_single = not in_single
+        if ch == "?" and not in_single:
+            out.append("%s")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+class _PgCursorProxy:
+    def __init__(self, cur: Any) -> None:
+        self._cur = cur
+
+    @property
+    def rowcount(self) -> int:
+        return self._cur.rowcount
+
+    def fetchone(self) -> Any:
+        return self._cur.fetchone()
+
+    def fetchall(self) -> list[Any]:
+        return self._cur.fetchall()
+
+
+class _PgConn:
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+
+    def execute(self, sql: str, params: Any = None) -> _PgCursorProxy:
+        pg_sql = _qmark_to_pyformat(sql)
+        cur = self._raw.execute(pg_sql) if params is None else self._raw.execute(pg_sql, tuple(params))
+        return _PgCursorProxy(cur)
+
+    def commit(self) -> None:
+        self._raw.commit()
+
+    def rollback(self) -> None:
+        self._raw.rollback()
+
+    def close(self) -> None:
+        self._raw.close()
+
+
+def _borrow_pg(db_url: str) -> Any:
+    import psycopg
+    from psycopg.rows import dict_row
+
+    with _PG_LOCK:
+        pool = _PG_POOL.get(db_url)
+        if pool:
+            conn = pool.pop()
+            if not getattr(conn, "closed", False):
+                try:
+                    conn.rollback()
+                    return conn
+                except Exception:
+                    pass
+    return psycopg.connect(db_url, row_factory=dict_row)
+
+
+def _release_pg(db_url: str, conn: Any) -> None:
+    if getattr(conn, "closed", False):
+        return
+    with _PG_LOCK:
+        pool = _PG_POOL.setdefault(db_url, [])
+        if len(pool) < 6:
+            try:
+                conn.rollback()
+                pool.append(conn)
+                return
+            except Exception:
+                pass
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+@contextmanager
+def db_conn() -> Iterator[Any]:
+    db_url = get_database_url()
+    if db_url:
+        raw = _borrow_pg(db_url)
+        pg = _PgConn(raw)
+        try:
+            yield pg
+            pg.commit()
+        except Exception:
+            try:
+                pg.rollback()
+            except Exception:
+                pass
+            raise
+        finally:
+            _release_pg(db_url, raw)
+        return
+
+    con = sqlite3.connect(DB_PATH, timeout=15.0, check_same_thread=False)
+    con.row_factory = sqlite3.Row
+    try:
+        con.execute("PRAGMA foreign_keys = ON")
+        con.execute("PRAGMA busy_timeout = 15000")
+        yield con
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def init_db() -> None:
+    db_url = get_database_url()
+    if db_url:
+        with db_conn() as con:
+            _create_schema(con, postgres=True)
+            _seed_defaults(con)
+    else:
+        with db_conn() as con:
+            con.execute("PRAGMA journal_mode = WAL")
+            _create_schema(con, postgres=False)
+            _seed_defaults(con)
+
+
+def _create_schema(con: Any, postgres: bool) -> None:
+    id_col = "SERIAL PRIMARY KEY" if postgres else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    byte_col = "BYTEA" if postgres else "BLOB"
+    stmts = [
+        """
+        CREATE TABLE IF NOT EXISTS mc_accounts (
+            phone_digits TEXT PRIMARY KEY,
+            reg_id INTEGER,
+            pass_code TEXT,
+            full_name TEXT NOT NULL,
+            slab_name TEXT,
+            zone TEXT,
+            food TEXT,
+            home_club TEXT,
+            payment_status TEXT DEFAULT 'Pending',
+            guest_count INTEGER NOT NULL DEFAULT 1,
+            partner_name TEXT,
+            partner_food TEXT,
+            qr_token TEXT,
+            password_hash TEXT NOT NULL,
+            bio TEXT,
+            instagram_handle TEXT,
+            avatar_file TEXT,
+            created_at TEXT NOT NULL
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_schedule (
+            id {id_col},
+            day_label TEXT NOT NULL,
+            time_range TEXT NOT NULL,
+            title TEXT NOT NULL,
+            venue TEXT NOT NULL,
+            dress_code TEXT,
+            description TEXT,
+            map_url TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_challenges (
+            id {id_col},
+            task_key TEXT UNIQUE NOT NULL,
+            title TEXT NOT NULL,
+            subtitle TEXT NOT NULL,
+            icon_name TEXT DEFAULT 'star',
+            sort_order INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mc_member_progress (
+            phone_digits TEXT NOT NULL,
+            task_key TEXT NOT NULL,
+            completed_at TEXT NOT NULL,
+            note TEXT,
+            PRIMARY KEY (phone_digits, task_key)
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_polls (
+            id {id_col},
+            question TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mc_poll_votes (
+            poll_id INTEGER NOT NULL,
+            phone_digits TEXT NOT NULL,
+            option_idx INTEGER NOT NULL,
+            voted_at TEXT NOT NULL,
+            PRIMARY KEY (poll_id, phone_digits)
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_qna (
+            id {id_col},
+            phone_digits TEXT NOT NULL,
+            author_name TEXT NOT NULL,
+            author_zone TEXT,
+            question TEXT NOT NULL,
+            upvotes INTEGER NOT NULL DEFAULT 0,
+            is_answered INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mc_qna_votes (
+            qna_id INTEGER NOT NULL,
+            phone_digits TEXT NOT NULL,
+            PRIMARY KEY (qna_id, phone_digits)
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_memories (
+            id {id_col},
+            phone_digits TEXT NOT NULL,
+            author_name TEXT NOT NULL,
+            author_zone TEXT,
+            caption TEXT,
+            photo_file TEXT,
+            likes INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mc_memory_likes (
+            memory_id INTEGER NOT NULL,
+            phone_digits TEXT NOT NULL,
+            PRIMARY KEY (memory_id, phone_digits)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mc_feedback (
+            phone_digits TEXT PRIMARY KEY,
+            author_name TEXT NOT NULL,
+            rating INTEGER NOT NULL,
+            favorite_moment TEXT,
+            suggestion TEXT,
+            submitted_at TEXT NOT NULL
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_sponsors (
+            id {id_col},
+            name TEXT NOT NULL,
+            tier TEXT NOT NULL,
+            tagline TEXT,
+            offer_text TEXT,
+            website_url TEXT,
+            logo_file TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mc_roster_fallback (
+            phone_digits TEXT PRIMARY KEY,
+            reg_id INTEGER,
+            pass_code TEXT,
+            full_name TEXT NOT NULL,
+            slab_name TEXT,
+            zone TEXT,
+            food TEXT,
+            home_club TEXT,
+            payment_status TEXT DEFAULT 'Paid',
+            guest_count INTEGER NOT NULL DEFAULT 1,
+            partner_name TEXT,
+            partner_food TEXT,
+            qr_token TEXT
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mc_config (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_uploads (
+            filename TEXT PRIMARY KEY,
+            content_type TEXT NOT NULL,
+            data {byte_col} NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """,
+    ]
+    for s in stmts:
+        con.execute(s)
+
+
+def _seed_defaults(con: Any) -> None:
+    now = datetime.now().isoformat(timespec="seconds")
+    defaults = {
+        "event_title": "UDAAN : HIGH FIVE",
+        "event_subtitle": "Jaisalmer Golden City Conference",
+        "event_dates": "Jaisalmer · Rajasthan",
+        "photo_vault_url": "",
+        "aftermovie_url": "",
+        "helpline_phone": "",
+        "helpline_name": "UDAAN Hospitality Desk",
+        "jaisalmer_tips": (
+            "1. Daytime Desert Sun (~28°C): Carry sunglasses, sunscreen, and comfortable cotton/linen outfits.\n"
+            "2. Desert Nights (~12°C): Bring a light shawl or jacket for sunset dunes and bonfire sessions.\n"
+            "3. Jain & Regular Dining: Dedicated clearly labeled Jain counters are available at every meal.\n"
+            "4. Must-Visit Nearby: Jaisalmer Fort (Sonar Quila), Patwon Ki Haveli, Gadisar Lake & Sam Sand Dunes."
+        ),
+        "cert_signoff": "Conference Chair & Host Committee · UDAAN : HIGH FIVE",
+    }
+    for k, v in defaults.items():
+        con.execute(
+            "INSERT INTO mc_config(key, value) VALUES(?, ?) ON CONFLICT(key) DO NOTHING",
+            (k, v),
+        )
+
+    if con.execute("SELECT COUNT(*) AS n FROM mc_schedule").fetchone()["n"] == 0:
+        seed_sched = [
+            ("Day 1", "12:30 PM – 02:30 PM", "Warm Jaisalmer Welcome & Lunch", "Main Courtyard & Dining", "Travel Casual / Comfort", "Pick up your welcome kit & enjoy dedicated Regular and Jain lunch counters.", "", 1),
+            ("Day 1", "05:00 PM – 07:30 PM", "Golden Hour Dunes Sundowner & Folk Show", "Desert Dunes Arena", "Desert White & Gold", "Sunset Manganiyar & Kalbeliya folk performances followed by Golden Hour photos.", "", 2),
+            ("Day 1", "08:30 PM – 11:30 PM", "Starlight Bonfire, Acoustic Jam & Gala Dinner", "Heritage Lawn", "Warm Festive / Shawl", "Music under the stars, Zone fellowship & High-Five Challenge kick-off.", "", 3),
+            ("Day 2", "09:30 AM – 01:00 PM", "High-Five Keynotes, Live Polls & Sponsor Showcase", "Grand Ballroom", "Smart Club Casual", "Interactive stage talks, live audience polls & Sponsor booth giveaways.", "", 4),
+            ("Day 2", "01:00 PM – 03:30 PM", "Awards, Lucky Draw & Alumni Finale", "Grand Ballroom", "Royal Heritage", "High-Five Challenge prize draw, Zone champion shoutout & group finale photo.", "", 5),
+        ]
+        for row in seed_sched:
+            con.execute(
+                """
+                INSERT INTO mc_schedule(day_label, time_range, title, venue, dress_code, description, map_url, sort_order)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                row,
+            )
+
+    if con.execute("SELECT COUNT(*) AS n FROM mc_challenges").fetchone()["n"] == 0:
+        seed_ch = [
+            ("zone_highfive", "Zone High-Five", "Meet & High-Five someone from a different Zone!", "users", 1),
+            ("golden_hour", "Golden Hour Jaisalmer", "Snap a sunset or fort view moment in the Golden City.", "sun", 2),
+            ("og_couple_spot", "OG Gang / Couple Spot", "Connect with an OG Gang crew member or a Couple Pass pair.", "sparkles", 3),
+            ("memory_wall", "Memory Wall Drop", "Share a candid photo or shoutout on the Live Memory Wall.", "camera", 4),
+            ("sponsor_love", "Sponsor Shoutout", "Explore our Sponsor showcase and grab a booth perk.", "award", 5),
+        ]
+        for row in seed_ch:
+            con.execute(
+                "INSERT INTO mc_challenges(task_key, title, subtitle, icon_name, sort_order) VALUES(?, ?, ?, ?, ?)",
+                row,
+            )
+
+    if con.execute("SELECT COUNT(*) AS n FROM mc_polls").fetchone()["n"] == 0:
+        con.execute(
+            "INSERT INTO mc_polls(question, options_json, is_active, created_at) VALUES(?, ?, 1, ?)",
+            (
+                "Which UDAAN : HIGH FIVE moment are you most hyped for?",
+                json.dumps(["Golden Hour Folk Night", "Bonfire & DJ", "HIGH FIVE Zone Games", "Jain & Marwari Feast"]),
+                now,
+            ),
+        )
+        con.execute(
+            "INSERT INTO mc_polls(question, options_json, is_active, created_at) VALUES(?, ?, 1, ?)",
+            (
+                "Which Zone brings the loudest energy to Jaisalmer?",
+                json.dumps(["Zone 1", "Zone 2", "Zone 3", "All Zones Tied!"]),
+                now,
+            ),
+        )
+
+
+def get_cfg(key: str, default: str = "") -> str:
+    global _CFG_LOADED
+    with _CFG_LOCK:
+        if _CFG_LOADED and key in _CFG_CACHE:
+            return _CFG_CACHE[key]
+    with db_conn() as con:
+        rows = con.execute("SELECT key, value FROM mc_config").fetchall()
+    with _CFG_LOCK:
+        _CFG_CACHE.clear()
+        for r in rows:
+            _CFG_CACHE[str(r["key"])] = str(r["value"])
+        _CFG_LOADED = True
+        return _CFG_CACHE.get(key, default)
+
+
+def get_all_cfg() -> dict[str, str]:
+    get_cfg("event_title")
+    with _CFG_LOCK:
+        return dict(_CFG_CACHE)
+
+
+def set_cfg(key: str, value: str) -> None:
+    global _CFG_LOADED
+    with db_conn() as con:
+        con.execute(
+            "INSERT INTO mc_config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, str(value)),
+        )
+    with _CFG_LOCK:
+        _CFG_CACHE.clear()
+        _CFG_LOADED = False

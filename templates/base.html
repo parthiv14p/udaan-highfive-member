@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#6d104b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="UDAAN High Five" />
+  <title>{% block title %}{{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}</title>
+  <link rel="manifest" href="{{ url_for('member.manifest') }}" />
+  <link rel="icon" href="{{ url_for('static', filename='icons/udaan.ico') }}" />
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/udaan-180.png') }}" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  {% if member %}
+  {% set ep = request.endpoint or '' %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand-chip" href="{{ url_for('member.home') }}">
+        <img src="{{ url_for('static', filename='icons/udaan-192.png') }}" alt="UDAAN High Five" />
+        <div class="brand-text">
+          <span class="brand-title">{{ cfg.event_title or 'UDAAN : HIGH FIVE' }}</span>
+          <span class="brand-sub">{{ cfg.event_subtitle or 'Jaisalmer District Conference' }}</span>
+        </div>
+      </a>
+
+      <nav class="desktop-nav" aria-label="Member navigation">
+        <a class="nav-pill {% if ep == 'member.home' %}active{% endif %}" href="{{ url_for('member.home') }}">Home</a>
+        <a class="nav-pill {% if ep == 'member.digital_pass' %}active{% endif %}" href="{{ url_for('member.digital_pass') }}">Pass</a>
+        <a class="nav-pill {% if ep == 'member.schedule' %}active{% endif %}" href="{{ url_for('member.schedule') }}">Schedule</a>
+        <a class="nav-pill {% if ep == 'member.challenge' %}active{% endif %}" href="{{ url_for('member.challenge') }}">HIGH FIVE</a>
+        <a class="nav-pill {% if ep == 'member.stage' %}active{% endif %}" href="{{ url_for('member.stage') }}">Stage</a>
+        <a class="nav-pill {% if ep == 'member.memories' %}active{% endif %}" href="{{ url_for('member.memories') }}">Memories</a>
+        <a class="nav-pill {% if ep == 'member.sponsors' %}active{% endif %}" href="{{ url_for('member.sponsors') }}">Sponsors</a>
+        <a class="nav-pill {% if ep == 'member.certificate' %}active{% endif %}" href="{{ url_for('member.certificate') }}">Certificate</a>
+      </nav>
+
+      <div class="topbar-actions">
+        {% if is_organizer %}
+        <a class="btn btn-outline btn-sm" href="{{ url_for('member.manage') }}">Studio</a>
+        {% endif %}
+        <a class="avatar-pill" href="{{ url_for('member.profile') }}" title="My Profile">
+          <span class="avatar-circle">
+            {% if member.avatar_url %}
+              <img src="{{ member.avatar_url }}" alt="{{ member.full_name }}" />
+            {% else %}
+              {{ member.initials or 'U' }}
+            {% endif %}
+          </span>
+          <span>{{ member.full_name.split(' ')[0] }}</span>
+        </a>
+      </div>
+    </div>
+  </header>
+  {% endif %}
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="toast-stack">
+      {% for cat, msg in messages %}
+      <div class="toast toast-{{ 'error' if cat == 'error' else ('info' if cat == 'info' else 'success') }}"
+           data-auto-dismiss="{{ '0' if cat == 'error' else '1' }}">
+        <span>{{ msg }}</span>
+        <button type="button" class="toast-close" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+
+  {% if member %}
+  {% set ep = request.endpoint or '' %}
+  <nav class="mobile-bottom-nav" aria-label="Quick navigation">
+    <a class="mobile-tab {% if ep == 'member.home' %}active{% endif %}" href="{{ url_for('member.home') }}">
+      <span class="mobile-tab-ico">&#127968;</span>
+      <span>Home</span>
+    </a>
+    <a class="mobile-tab {% if ep == 'member.schedule' %}active{% endif %}" href="{{ url_for('member.schedule') }}">
+      <span class="mobile-tab-ico">&#128197;</span>
+      <span>Schedule</span>
+    </a>
+    <a class="mobile-tab {% if ep == 'member.challenge' %}active{% endif %}" href="{{ url_for('member.challenge') }}">
+      <span class="mobile-tab-ico">&#9995;</span>
+      <span>Challenge</span>
+    </a>
+    <a class="mobile-tab {% if ep == 'member.stage' %}active{% endif %}" href="{{ url_for('member.stage') }}">
+      <span class="mobile-tab-ico">&#127908;</span>
+      <span>Stage</span>
+    </a>
+    <button type="button" class="mobile-tab {% if ep in ['member.memories', 'member.sponsors', 'member.digital_pass', 'member.certificate', 'member.feedback', 'member.profile', 'member.manage'] %}active{% endif %}" onclick="udaanToggleMore(true)">
+      <span class="mobile-tab-ico">&#10024;</span>
+      <span>More</span>
+    </button>
+  </nav>
+
+  <div id="more-sheet-backdrop" class="more-sheet-backdrop" onclick="if (event.target === this) udaanToggleMore(false)">
+    <div class="more-sheet">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div>
+          <strong style="font-size:16px;">Explore {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}</strong>
+          <div class="muted" style="font-size:12px;">{{ member.pass_code }} &middot; {{ member.slab_name }}</div>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="udaanToggleMore(false)">Close</button>
+      </div>
+      <div class="more-sheet-grid">
+        <a class="quick-tile" href="{{ url_for('member.digital_pass') }}"><span class="tile-icon">&#127915;</span><div><div class="tile-title">My Pass</div><div class="tile-sub">QR &amp; Check-in</div></div></a>
+        <a class="quick-tile" href="{{ url_for('member.memories') }}"><span class="tile-icon">&#128248;</span><div><div class="tile-title">Memories</div><div class="tile-sub">Live Photo Wall</div></div></a>
+        <a class="quick-tile" href="{{ url_for('member.certificate') }}"><span class="tile-icon">&#127942;</span><div><div class="tile-title">Certificate</div><div class="tile-sub">Download PNG</div></div></a>
+        <a class="quick-tile" href="{{ url_for('member.sponsors') }}"><span class="tile-icon">&#129309;</span><div><div class="tile-title">Sponsors</div><div class="tile-sub">Offers &amp; Booths</div></div></a>
+        <a class="quick-tile" href="{{ url_for('member.feedback') }}"><span class="tile-icon">&#11088;</span><div><div class="tile-title">Feedback</div><div class="tile-sub">Rate Conference</div></div></a>
+        <a class="quick-tile" href="{{ url_for('member.profile') }}"><span class="tile-icon">&#128100;</span><div><div class="tile-title">Profile</div><div class="tile-sub">Bio &amp; Password</div></div></a>
+        {% if is_organizer %}
+        <a class="quick-tile" href="{{ url_for('member.manage') }}"><span class="tile-icon">&#9881;</span><div><div class="tile-title">Studio</div><div class="tile-sub">Organizer Controls</div></div></a>
+        {% endif %}
+        <a class="quick-tile" href="{{ url_for('member.logout') }}"><span class="tile-icon">&#128682;</span><div><div class="tile-title">Sign Out</div><div class="tile-sub">Switch account</div></div></a>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

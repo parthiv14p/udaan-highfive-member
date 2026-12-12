@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: udaan-highfive-member
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --worker-class gthread --workers 1 --threads 16 --timeout 0 --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: HUB_API_URL
+        sync: false
+      - key: HUB_BRIDGE_TOKEN
+        sync: false
+      - key: MEMBER_ADMIN_PASSWORD
+        sync: false
+      - key: MEMBER_SECRET_KEY
+        generateValue: true
+      - key: PYTHON_VERSION
+        value: 3.12.7

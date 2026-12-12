@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}My Profile — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <div class="page-head">
+    <div>
+      <h1>Delegate Profile</h1>
+      <p>Personalise your delegate card &amp; manage your Member App password.</p>
+    </div>
+    <a class="btn btn-outline" href="{{ url_for('member.logout') }}">&#128682; Sign Out</a>
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <section class="card card-elevated">
+      <div style="display:flex;align-items:center;gap:16px;margin-bottom:18px;">
+        <div class="avatar-circle" style="width:68px;height:68px;font-size:24px;">
+          {% if member.avatar_url %}
+          <img src="{{ member.avatar_url }}" alt="{{ member.full_name }}" />
+          {% else %}
+          {{ member.initials or 'U' }}
+          {% endif %}
+        </div>
+        <div>
+          <h2 class="font-display" style="margin:0;font-size:22px;">{{ member.full_name }}</h2>
+          <div class="muted" style="font-size:13px;">{{ member.slab_name }} &middot; {{ member.zone or 'Delegate' }} &middot; <span class="mono">{{ member.pass_code }}</span></div>
+          {% if member.instagram_handle %}
+          <a href="https://instagram.com/{{ member.instagram_handle }}" target="_blank" rel="noopener" style="font-size:12.5px;color:var(--plum);font-weight:700;">@{{ member.instagram_handle }} &#8599;</a>
+          {% endif %}
+        </div>
+      </div>
+
+      <form method="post" action="{{ url_for('member.profile') }}" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="bio" />
+
+        <div class="field">
+          <label for="prof-avatar">Profile Photo</label>
+          <input id="prof-avatar" class="input" type="file" name="avatar" accept="image/*" />
+        </div>
+
+        <div class="field">
+          <label for="prof-ig">Instagram Handle (without @)</label>
+          <input id="prof-ig" class="input" type="text" name="instagram_handle" maxlength="40" value="{{ member.instagram_handle or '' }}" placeholder="parthiv_patel" />
+        </div>
+
+        <div class="field">
+          <label for="prof-bio">Short Delegate Bio</label>
+          <textarea id="prof-bio" class="textarea" name="bio" maxlength="200" placeholder="Rotaractor from Zone 2, excited for Jaisalmer!">{{ member.bio or '' }}</textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Save Delegate Profile</button>
+      </form>
+    </section>
+
+    <section class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 6px;font-size:19px;">Change Password</h2>
+      <p class="muted" style="margin:0 0 16px;font-size:13.5px;">Update the password linked to your mobile number (<span class="mono">{{ member.phone_digits }}</span>).</p>
+
+      <form method="post" action="{{ url_for('member.profile') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="password" />
+
+        <div class="field">
+          <label for="old-pw">Current Password</label>
+          <input id="old-pw" class="input" type="password" name="old" required />
+        </div>
+        <div class="field">
+          <label for="new-pw">New Password (min 4 characters)</label>
+          <input id="new-pw" class="input" type="password" name="new" minlength="4" required />
+        </div>
+        <button type="submit" class="btn btn-outline">Update Password</button>
+      </form>
+    </section>
+  </div>
+</main>
+{% endblock %}

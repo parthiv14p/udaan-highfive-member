@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Schedule &amp; Dress Codes — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <div class="page-head">
+    <div>
+      <h1>Live Schedule &amp; Dress Codes</h1>
+      <p>Every session, attire theme, and Google Maps pin for Jaisalmer.</p>
+    </div>
+    <span class="badge badge-plum">{{ cfg.event_dates or 'Jaisalmer Conference' }}</span>
+  </div>
+
+  {% if days %}
+    {% for day_label, rows in days.items() %}
+    <section class="day-block">
+      <div class="day-heading">
+        <span class="day-pill">{{ day_label }}</span>
+        <span class="muted" style="font-size:13px;">{{ rows|length }} session{{ '' if rows|length == 1 else 's' }}</span>
+      </div>
+
+      {% for s in rows %}
+      <article class="schedule-item">
+        <div style="flex:1;min-width:240px;">
+          <div class="schedule-time">{{ s.time_range }}</div>
+          <h2 class="schedule-title">{{ s.title }}</h2>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;">
+            <span class="badge badge-neutral">&#128205; {{ s.venue }}</span>
+            {% if s.dress_code %}
+            <span class="badge badge-gold">&#128084; {{ s.dress_code }}</span>
+            {% endif %}
+          </div>
+          {% if s.description %}
+          <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-2);line-height:1.5;">{{ s.description }}</p>
+          {% endif %}
+        </div>
+
+        {% if s.map_url %}
+        <div style="display:flex;align-items:center;">
+          <a class="btn btn-outline btn-sm" href="{{ s.map_url }}" target="_blank" rel="noopener">Open Maps Pin &#8599;</a>
+        </div>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </section>
+    {% endfor %}
+  {% else %}
+    <div class="card"><p class="muted" style="margin:0;">Schedule updates are being published soon.</p></div>
+  {% endif %}
+
+  <section class="card" style="margin-top:20px;background:var(--surface-soft);">
+    <h3 class="font-display" style="margin:0 0 8px;font-size:18px;">Jaisalmer Local Tips &amp; Hospitality Helpline</h3>
+    <p style="margin:0 0 10px;color:var(--ink-2);font-size:14px;line-height:1.55;">{{ cfg.jaisalmer_tips }}</p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:13.5px;">
+      <span><strong>Desk:</strong> {{ cfg.helpline_name or 'UDAAN Hospitality Desk' }}</span>
+      <span><strong>Phone:</strong> <span class="mono">{{ cfg.helpline_phone or '+91 98250 00000' }}</span></span>
+    </div>
+  </section>
+</main>
+{% endblock %}

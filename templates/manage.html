@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}Organizer Studio — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <div class="page-head">
+    <div>
+      <h1>Organizer Event Studio</h1>
+      <p>Live control room for Schedule, Stage Polls, Q&amp;A, Sponsors, Vault links, and Delegate resets.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a class="btn btn-outline btn-sm" href="{{ url_for('member.home') }}">&larr; Member View</a>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('member.manage_logout') }}">Lock Studio</a>
+    </div>
+  </div>
+
+  <section class="grid-4" style="margin-bottom:20px;">
+    <div class="stat-card">
+      <div class="stat-label">Activated Delegates</div>
+      <div class="stat-value">{{ accounts_cnt }}</div>
+      <div class="stat-hint">Created personal passwords</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">HIGH FIVE Finishers</div>
+      <div class="stat-value">{{ finishers|length }}</div>
+      <div class="stat-hint">Completed 5/5 tasks</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Stage Q&amp;A Items</div>
+      <div class="stat-value">{{ qna_rows|length }}</div>
+      <div class="stat-hint">Audience questions queued</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Feedback Entries</div>
+      <div class="stat-value">{{ fb_rows|length }}</div>
+      <div class="stat-hint">Submitted ratings</div>
+    </div>
+  </section>
+
+  <section class="grid-2" style="align-items:start;margin-bottom:20px;">
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Event Guide &amp; Vault Settings</h2>
+      <form method="post" action="{{ url_for('member.manage') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="config" />
+        <div class="field"><label>Event Title</label><input class="input" type="text" name="event_title" value="{{ cfg.event_title or '' }}" /></div>
+        <div class="field"><label>Event Subtitle</label><input class="input" type="text" name="event_subtitle" value="{{ cfg.event_subtitle or '' }}" /></div>
+        <div class="field"><label>Event Dates &amp; City</label><input class="input" type="text" name="event_dates" value="{{ cfg.event_dates or '' }}" /></div>
+        <div class="field"><label>HD Photo Vault URL (Google Drive / Photos)</label><input class="input" type="url" name="photo_vault_url" value="{{ cfg.photo_vault_url or '' }}" placeholder="https://..." /></div>
+        <div class="field"><label>Official Aftermovie URL</label><input class="input" type="url" name="aftermovie_url" value="{{ cfg.aftermovie_url or '' }}" placeholder="https://..." /></div>
+        <div class="grid-2">
+          <div class="field"><label>Helpline Name</label><input class="input" type="text" name="helpline_name" value="{{ cfg.helpline_name or '' }}" /></div>
+          <div class="field"><label>Helpline Phone</label><input class="input" type="text" name="helpline_phone" value="{{ cfg.helpline_phone or '' }}" /></div>
+        </div>
+        <div class="field"><label>Certificate Signoff Line</label><input class="input" type="text" name="cert_signoff" value="{{ cfg.cert_signoff or '' }}" /></div>
+        <div class="field"><label>Jaisalmer Local Tips</label><textarea class="textarea" name="jaisalmer_tips">{{ cfg.jaisalmer_tips or '' }}</textarea></div>
+        <button type="submit" class="btn btn-primary">Save Event Settings</button>
+      </form>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div class="card card-elevated">
+        <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Publish Live Stage Poll</h2>
+        <form method="post" action="{{ url_for('member.manage') }}">
+          <input type="hidden" name="_csrf" value="{{ csrf }}" />
+          <input type="hidden" name="kind" value="poll_add" />
+          <div class="field"><label>Poll Question</label><input class="input" type="text" name="question" placeholder="Best session at Day 1?" required /></div>
+          <div class="field"><label>Options (one per line, min 2)</label><textarea class="textarea" name="options" placeholder="Keynote&#10;Cultural Showcase&#10;Desert Gala" required></textarea></div>
+          <button type="submit" class="btn btn-primary">Publish Poll</button>
+        </form>
+
+        {% if poll_rows %}
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
+          {% for pr in poll_rows %}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;background:var(--surface-soft);border-radius:10px;">
+            <span style="font-size:13px;font-weight:700;">{{ pr.question }}</span>
+            <form method="post" action="{{ url_for('member.manage') }}">
+              <input type="hidden" name="_csrf" value="{{ csrf }}" />
+              <input type="hidden" name="kind" value="poll_delete" />
+              <input type="hidden" name="id" value="{{ pr.id }}" />
+              <button type="submit" class="btn btn-outline btn-sm">Delete</button>
+            </form>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="card card-elevated">
+        <h2 class="font-display" style="margin:0 0 10px;font-size:19px;">Reset Member Password</h2>
+        <p class="muted" style="margin:0 0 12px;font-size:13px;">Clears a delegate's password so they can set a fresh one on next sign-in.</p>
+        <form method="post" action="{{ url_for('member.manage') }}" style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input type="hidden" name="_csrf" value="{{ csrf }}" />
+          <input type="hidden" name="kind" value="member_reset_pw" />
+          <input class="input" style="flex:1;min-width:180px;" type="text" name="phone" placeholder="10-digit mobile number" required />
+          <button type="submit" class="btn btn-outline">Reset Login</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid-2" style="align-items:start;margin-bottom:20px;">
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Add Schedule Session</h2>
+      <form method="post" action="{{ url_for('member.manage') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="schedule_add" />
+        <div class="grid-2">
+          <div class="field"><label>Day Label</label><input class="input" type="text" name="day_label" placeholder="Day 1" required /></div>
+          <div class="field"><label>Time Range</label><input class="input" type="text" name="time_range" placeholder="10:00 AM - 12:00 PM" required /></div>
+        </div>
+        <div class="field"><label>Session Title</label><input class="input" type="text" name="title" required /></div>
+        <div class="grid-2">
+          <div class="field"><label>Venue</label><input class="input" type="text" name="venue" required /></div>
+          <div class="field"><label>Dress Code</label><input class="input" type="text" name="dress_code" placeholder="Royal Ethnic" /></div>
+        </div>
+        <div class="field"><label>Google Maps Pin URL (Optional)</label><input class="input" type="url" name="map_url" placeholder="https://maps.google.com/..." /></div>
+        <div class="field"><label>Description</label><textarea class="textarea" name="description"></textarea></div>
+        <div class="field"><label>Sort Order</label><input class="input" type="number" name="sort_order" value="10" /></div>
+        <button type="submit" class="btn btn-primary">Add Session</button>
+      </form>
+
+      {% if schedule_rows %}
+      <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px;">
+        {% for sr in schedule_rows %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;background:var(--surface-soft);border-radius:10px;">
+          <div style="font-size:13px;"><strong>{{ sr.day_label }} &middot; {{ sr.time_range }}</strong> — {{ sr.title }}</div>
+          <form method="post" action="{{ url_for('member.manage') }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}" />
+            <input type="hidden" name="kind" value="schedule_delete" />
+            <input type="hidden" name="id" value="{{ sr.id }}" />
+            <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Add Sponsor Showcase Card</h2>
+      <form method="post" action="{{ url_for('member.manage') }}" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="sponsor_add" />
+        <div class="grid-2">
+          <div class="field"><label>Sponsor Name</label><input class="input" type="text" name="name" required /></div>
+          <div class="field"><label>Tier</label><input class="input" type="text" name="tier" placeholder="Title Sponsor / Gold Partner" /></div>
+        </div>
+        <div class="field"><label>Tagline</label><input class="input" type="text" name="tagline" /></div>
+        <div class="field"><label>Delegate Booth Offer</label><input class="input" type="text" name="offer_text" placeholder="15% off or gift voucher" /></div>
+        <div class="field"><label>Website / Link</label><input class="input" type="url" name="website_url" placeholder="https://..." /></div>
+        <div class="field"><label>Logo Image</label><input class="input" type="file" name="logo" accept="image/*" /></div>
+        <button type="submit" class="btn btn-primary">Add Sponsor</button>
+      </form>
+
+      {% if sponsor_rows %}
+      <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px;">
+        {% for sp in sponsor_rows %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;background:var(--surface-soft);border-radius:10px;">
+          <div style="font-size:13px;"><strong>{{ sp.name }}</strong> ({{ sp.tier }})</div>
+          <form method="post" action="{{ url_for('member.manage') }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}" />
+            <input type="hidden" name="kind" value="sponsor_delete" />
+            <input type="hidden" name="id" value="{{ sp.id }}" />
+            <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="grid-2" style="align-items:start;">
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 10px;font-size:19px;">Audience Q&amp;A Queue</h2>
+      {% if qna_rows %}
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        {% for q in qna_rows %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;background:var(--surface-soft);border-radius:10px;">
+          <div style="font-size:13px;">
+            <strong>{{ q.author_name }}</strong> (&#9650; {{ q.upvotes }}): {{ q.question }}
+          </div>
+          {% if not q.is_answered %}
+          <form method="post" action="{{ url_for('member.manage') }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}" />
+            <input type="hidden" name="kind" value="qna_mark" />
+            <input type="hidden" name="id" value="{{ q.id }}" />
+            <button type="submit" class="btn btn-primary btn-sm">Mark Answered</button>
+          </form>
+          {% else %}
+          <span class="badge badge-emerald">Answered</span>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="muted" style="margin:0;">No stage questions yet.</p>
+      {% endif %}
+
+      <h3 class="font-display" style="margin:20px 0 8px;font-size:17px;">Fallback Verified Roster CSV</h3>
+      <form method="post" action="{{ url_for('member.manage') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="roster_csv" />
+        <div class="field">
+          <label>Paste CSV (Phone,Name,Slab,Zone,Food,Home Club,Payment Status,ID)</label>
+          <textarea class="textarea" name="roster_csv" placeholder="Phone,Name,Slab,Zone,Food,Home Club,Payment Status,ID"></textarea>
+        </div>
+        <button type="submit" class="btn btn-outline btn-sm">Import Roster CSV</button>
+      </form>
+    </div>
+
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 10px;font-size:19px;">HIGH FIVE Finishers &amp; Feedback</h2>
+      <h3 style="margin:0 0 8px;font-size:14px;color:var(--plum);">Finishers (5/5 Completed)</h3>
+      {% if finishers %}
+      <ul style="margin:0 0 16px;padding-left:18px;font-size:13.5px;">
+        {% for f in finishers %}
+        <li><strong>{{ f.full_name }}</strong> ({{ f.zone or 'N/A' }} &middot; {{ f.slab_name }})</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted" style="margin:0 0 16px;font-size:13px;">No delegates have completed 5/5 tasks yet.</p>
+      {% endif %}
+
+      <h3 style="margin:0 0 8px;font-size:14px;color:var(--plum);">Latest Delegate Feedback</h3>
+      {% if fb_rows %}
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        {% for fb in fb_rows %}
+        <div style="padding:9px 11px;background:var(--surface-soft);border-radius:10px;font-size:13px;">
+          <strong>{{ fb.author_name }}</strong> &middot; <span style="color:#d97706;">{{ fb.rating }}/5 &#9733;</span>
+          {% if fb.favorite_moment %}<div class="muted">Fav: {{ fb.favorite_moment }}</div>{% endif %}
+          {% if fb.suggestion %}<div>{{ fb.suggestion }}</div>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="muted" style="margin:0;font-size:13px;">No feedback submissions yet.</p>
+      {% endif %}
+    </div>
+  </section>
+</main>
+{% endblock %}

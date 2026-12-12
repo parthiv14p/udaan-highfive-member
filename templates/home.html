@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Home — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <section class="hero-banner">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-kicker">&#10024; {{ cfg.event_dates or 'UDAAN : HIGH FIVE · Jaisalmer' }}</div>
+        <h1 class="hero-title">Namaste, {{ member.full_name }}!</h1>
+        <p class="hero-sub">
+          {{ member.slab_name }}{% if member.zone %} &middot; {{ member.zone }}{% endif %}{% if member.home_club %} &middot; {{ member.home_club }}{% endif %}
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-gold" href="{{ url_for('member.digital_pass') }}">&#127915; Open My Pass</a>
+          <a class="btn btn-outline" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.28);" href="{{ url_for('member.challenge') }}">
+            &#9995; HIGH FIVE ({{ challenge_done }}/{{ challenge_total }})
+          </a>
+        </div>
+      </div>
+
+      <div class="hero-pass-chip">
+        <div class="hero-pass-label">Delegate Code</div>
+        <div class="hero-pass-code mono">{{ member.pass_code }}</div>
+        <div class="hero-pass-meta">
+          Status: <strong>{{ member.payment_status }}</strong><br />
+          Dining: <strong>{{ member.food }}</strong>{% if member.guest_count == 2 and member.partner_name %}<br />Partner: <strong>{{ member.partner_name }}</strong>{% endif %}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid-4" style="margin-bottom:20px;">
+    <div class="stat-card">
+      <div class="stat-label">HIGH FIVE Progress</div>
+      <div class="stat-value">{{ challenge_done }} / {{ challenge_total }}</div>
+      <div class="progress-track" style="margin-top:4px;">
+        <div class="progress-fill" style="width: {{ ((challenge_done / challenge_total) * 100)|round|int if challenge_total else 0 }}%;"></div>
+      </div>
+      <div class="stat-hint">{{ 'Souvenir Unlocked!' if challenge_total and challenge_done >= challenge_total else 'Complete all 5 for finisher badge' }}</div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-label">Live Stage Polls</div>
+      <div class="stat-value">{{ polls_cnt }}</div>
+      <div class="stat-hint"><a href="{{ url_for('member.stage') }}" style="color:var(--plum);font-weight:700;">Vote &amp; ask stage Q&amp;A &rarr;</a></div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-label">Memory Wall</div>
+      <div class="stat-value">{{ memories_cnt }}</div>
+      <div class="stat-hint"><a href="{{ url_for('member.memories') }}" style="color:var(--plum);font-weight:700;">Share conference photos &rarr;</a></div>
+    </div>
+
+    <div class="stat-card">
+      <div class="stat-label">Helpline Desk</div>
+      <div class="stat-value" style="font-size:18px;margin-top:4px;">{{ cfg.helpline_name or 'Hospitality Desk' }}</div>
+      <div class="stat-hint mono">{{ cfg.helpline_phone or '+91 98250 00000' }}</div>
+    </div>
+  </section>
+
+  <section class="grid-2" style="margin-bottom:20px;">
+    <div class="card card-elevated">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">
+        <h2 class="font-display" style="margin:0;font-size:19px;">Upcoming Schedule</h2>
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('member.schedule') }}">Full Timeline &rarr;</a>
+      </div>
+      {% if schedule %}
+        {% for item in schedule %}
+        <div style="padding:12px 0;{% if not loop.last %}border-bottom:1px solid var(--line);{% endif %}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span class="badge badge-plum">{{ item.day_label }} &middot; {{ item.time_range }}</span>
+            {% if item.dress_code %}<span class="badge badge-gold">{{ item.dress_code }}</span>{% endif %}
+          </div>
+          <div style="font-weight:800;font-size:15px;margin-top:6px;">{{ item.title }}</div>
+          <div class="muted" style="font-size:13px;margin-top:2px;">{{ item.venue }}</div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <p class="muted" style="margin:0;">Schedule items will appear here shortly.</p>
+      {% endif %}
+    </div>
+
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 14px;font-size:19px;">Conference Quick Launch</h2>
+      <div class="grid-2" style="gap:10px;">
+        <a class="quick-tile" href="{{ url_for('member.digital_pass') }}">
+          <span class="tile-icon">&#127915;</span>
+          <div><div class="tile-title">Digital Pass</div><div class="tile-sub">Share PNG &amp; QR</div></div>
+        </a>
+        <a class="quick-tile" href="{{ url_for('member.stage') }}">
+          <span class="tile-icon">&#127908;</span>
+          <div><div class="tile-title">Stage Polls &amp; Q&amp;A</div><div class="tile-sub">Live audience feed</div></div>
+        </a>
+        <a class="quick-tile" href="{{ url_for('member.memories') }}">
+          <span class="tile-icon">&#128248;</span>
+          <div><div class="tile-title">Memory Wall</div><div class="tile-sub">Upload snapshots</div></div>
+        </a>
+        <a class="quick-tile" href="{{ url_for('member.sponsors') }}">
+          <span class="tile-icon">&#129309;</span>
+          <div><div class="tile-title">Sponsors</div><div class="tile-sub">Partner offers</div></div>
+        </a>
+        <a class="quick-tile" href="{{ url_for('member.certificate') }}">
+          <span class="tile-icon">&#127942;</span>
+          <div><div class="tile-title">Certificate</div><div class="tile-sub">Download badge</div></div>
+        </a>
+        <a class="quick-tile" href="{{ url_for('member.feedback') }}">
+          <span class="tile-icon">&#11088;</span>
+          <div><div class="tile-title">Feedback</div><div class="tile-sub">Rate &amp; share love</div></div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  {% if cfg.photo_vault_url or cfg.aftermovie_url or cfg.jaisalmer_tips %}
+  <section class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div>
+        <h2 class="font-display" style="margin:0 0 4px;font-size:18px;">Jaisalmer Local Guide &amp; HD Vault</h2>
+        <p style="margin:0;color:var(--muted);font-size:13.5px;">{{ cfg.jaisalmer_tips }}</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        {% if cfg.photo_vault_url %}
+        <a class="btn btn-primary btn-sm" href="{{ cfg.photo_vault_url }}" target="_blank" rel="noopener">Open HD Photo Vault &#8599;</a>
+        {% endif %}
+        {% if cfg.aftermovie_url %}
+        <a class="btn btn-outline btn-sm" href="{{ cfg.aftermovie_url }}" target="_blank" rel="noopener">Watch Aftermovie &#8599;</a>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

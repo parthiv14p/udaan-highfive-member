@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Memory Wall — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <div class="page-head">
+    <div>
+      <h1>UDAAN Memory Wall</h1>
+      <p>Share conference candid photos &amp; shoutouts with every fellow delegate.</p>
+    </div>
+    {% if cfg.photo_vault_url %}
+    <a class="btn btn-gold" href="{{ cfg.photo_vault_url }}" target="_blank" rel="noopener">Open Official HD Vault &#8599;</a>
+    {% endif %}
+  </div>
+
+  <section class="card card-elevated" style="margin-bottom:20px;">
+    <h2 class="font-display" style="margin:0 0 12px;font-size:18px;">Share a Conference Moment</h2>
+    <form method="post" action="{{ url_for('member.memories') }}" enctype="multipart/form-data">
+      <input type="hidden" name="_csrf" value="{{ csrf }}" />
+      <div class="grid-2">
+        <div class="field">
+          <label for="memory-caption">Caption or Jaisalmer Shoutout</label>
+          <textarea id="memory-caption" class="textarea" name="caption" maxlength="220" placeholder="Best moment at Jaisalmer with the squad..."></textarea>
+        </div>
+        <div class="field">
+          <label for="memory-photo">Upload Photo (Optional JPG / PNG / WebP)</label>
+          <input id="memory-photo" class="input" type="file" name="photo" accept="image/*" onchange="udaanPreviewUpload(this, 'memory-preview-img')" />
+          <img id="memory-preview-img" alt="Preview" style="display:none;max-height:140px;border-radius:10px;margin-top:8px;object-fit:cover;" />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary">&#128248; Post to Memory Wall</button>
+    </form>
+  </section>
+
+  {% if items %}
+  <section class="memory-grid">
+    {% for item in items %}
+    <article class="memory-card">
+      {% if item.photo_url %}
+      <img class="memory-photo" src="{{ item.photo_url }}" alt="Memory by {{ item.author_name }}" loading="lazy" />
+      {% endif %}
+      <div class="memory-body">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <strong style="font-size:14px;">{{ item.author_name }}</strong>
+            {% if item.author_zone %}
+            <div class="muted" style="font-size:11.5px;">{{ item.author_zone }}</div>
+            {% endif %}
+          </div>
+          <form method="post" action="{{ url_for('member.memory_like', mid=item.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}" />
+            <button type="submit" class="btn btn-sm {{ 'btn-primary' if item.i_liked else 'btn-outline' }}">
+              &#10084; {{ item.likes }}
+            </button>
+          </form>
+        </div>
+        {% if item.caption %}
+        <p style="margin:0;font-size:13.5px;color:var(--ink-2);line-height:1.48;">{{ item.caption }}</p>
+        {% endif %}
+        <div class="muted" style="font-size:11.5px;margin-top:auto;">{{ item.created_at[:16].replace('T', ' ') }}</div>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  {% else %}
+  <div class="card"><p class="muted" style="margin:0;">No memories posted yet. Upload the very first Jaisalmer moment above!</p></div>
+  {% endif %}
+</main>
+{% endblock %}

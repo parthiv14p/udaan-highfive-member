@@ -1,0 +1,918 @@
+from __future__ import annotations
+
+import csv
+import functools
+import io
+import json
+import os
+import secrets
+import time
+from datetime import datetime
+from typing import Any
+
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    session,
+    url_for,
+)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from .config import normalize_phone_last10
+from .db import db_conn, get_all_cfg, get_cfg, set_cfg
+from .services import (
+    format_food_label,
+    format_zone_label,
+    get_uploaded_media,
+    lookup_hub_registration,
+    render_certificate_png,
+    render_member_pass_png,
+    save_image_upload,
+    sync_sponsors_from_hub,
+)
+
+bp = Blueprint("member", __name__)
+
+_RATE_LOCK = __import__("threading").Lock()
+_FAIL_MAP: dict[str, list[float]] = {}
+
+
+def _get_organizer_password() -> str:
+    return os.environ.get("MEMBER_ADMIN_PASSWORD", "").strip() or "UdaanEvent@2026"
+
+
+def _csrf_token() -> str:
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(24)
+    return str(session["csrf"])
+
+
+def _is_json() -> bool:
+    return request.headers.get("X-Requested-With") == "XMLHttpRequest" or "application/json" in (request.headers.get("Accept") or "")
+
+
+@bp.before_app_request
+def _csrf_protect():
+    if request.method == "POST":
+        sent = request.form.get("_csrf", "") or request.headers.get("X-CSRF-Token", "")
+        if not sent and request.is_json:
+            sent = (request.get_json(silent=True) or {}).get("_csrf", "")
+        if not sent or sent != session.get("csrf"):
+            if _is_json():
+                return jsonify({"ok": False, "error": "Session token expired. Please refresh."}), 400
+            abort(400, "Security token missing or expired.")
+
+
+def member_required(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        phone = session.get("member_phone")
+        if not phone:
+            return redirect(url_for("member.login", next=request.path))
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def organizer_required(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("is_organizer"):
+            return redirect(url_for("member.manage_login"))
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def _current_member() -> dict[str, Any] | None:
+    phone = session.get("member_phone")
+    if not phone:
+        return None
+    with db_conn() as con:
+        row = con.execute("SELECT * FROM mc_accounts WHERE phone_digits = ?", (phone,)).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    parts = [p for p in str(d.get("full_name") or "U").split() if p]
+    d["initials"] = ((parts[0][0] + parts[1][0]) if len(parts) >= 2 else (parts[0][:2] if parts else "U")).upper()
+    d["avatar_url"] = url_for("member.media_file", filename=d["avatar_file"]) if d.get("avatar_file") else ""
+    return d
+
+
+@bp.app_context_processor
+def _inject_member_globals():
+    return {
+        "csrf": _csrf_token(),
+        "cfg": get_all_cfg(),
+        "member": _current_member(),
+        "is_organizer": bool(session.get("is_organizer")),
+    }
+
+
+@bp.get("/health")
+def health():
+    return jsonify({"ok": True, "app": "udaan-highfive-member"})
+
+
+@bp.get("/manifest.webmanifest")
+def manifest():
+    data = {
+        "name": f"{get_cfg('event_title', 'UDAAN : HIGH FIVE')} — Member App",
+        "short_name": "HIGH FIVE",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#fff8f1",
+        "theme_color": "#7e1342",
+        "icons": [
+            {"src": "/static/icons/udaan-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": "/static/icons/udaan-512.png", "sizes": "512x512", "type": "image/png"},
+            {"src": "/static/icons/udaan-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }
+    resp = Response(json.dumps(data), mimetype="application/manifest+json")
+    return resp
+
+
+@bp.get("/service-worker.js")
+def service_worker():
+    from flask import send_from_directory
+
+    resp = send_from_directory(os.path.join(os.path.dirname(__file__), "..", "static"), "sw.js")
+    resp.headers["Cache-Control"] = "no-store, max-age=0"
+    return resp
+
+
+@bp.get("/media/<path:filename>")
+def media_file(filename: str):
+    item = get_uploaded_media(filename)
+    if not item:
+        abort(404)
+    raw, ctype = item
+    return send_file(io.BytesIO(raw), mimetype=ctype)
+
+
+def _check_rate_limit(key: str) -> bool:
+    now = time.monotonic()
+    with _RATE_LOCK:
+        arr = [t for t in _FAIL_MAP.get(key, []) if now - t < 600.0]
+        _FAIL_MAP[key] = arr
+        return len(arr) >= 12
+
+
+def _add_fail(key: str) -> None:
+    now = time.monotonic()
+    with _RATE_LOCK:
+        _FAIL_MAP.setdefault(key, []).append(now)
+
+
+def _clear_fail(key: str) -> None:
+    with _RATE_LOCK:
+        _FAIL_MAP.pop(key, None)
+
+
+def _sync_member_from_reg(acc_phone: str, reg: dict[str, Any]) -> None:
+    with db_conn() as con:
+        con.execute(
+            """
+            UPDATE mc_accounts
+            SET reg_id = ?, pass_code = ?, full_name = ?, slab_name = ?, zone = ?, food = ?,
+                home_club = ?, payment_status = ?, guest_count = ?, partner_name = ?, partner_food = ?, qr_token = ?
+            WHERE phone_digits = ?
+            """,
+            (
+                reg.get("reg_id"),
+                reg.get("pass_code"),
+                reg.get("full_name"),
+                reg.get("slab_name"),
+                reg.get("zone"),
+                reg.get("food"),
+                reg.get("home_club"),
+                reg.get("payment_status"),
+                reg.get("guest_count") or 1,
+                reg.get("partner_name") or None,
+                reg.get("partner_food") or None,
+                reg.get("qr_token") or None,
+                acc_phone,
+            ),
+        )
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    if session.get("member_phone"):
+        return redirect(url_for("member.home"))
+
+    step = "phone"
+    phone_val = ""
+    preview_reg: dict[str, Any] | None = None
+    existing_name = ""
+
+    if request.method == "POST":
+        action = request.form.get("action", "check_phone").strip()
+        raw_phone = request.form.get("phone", "").strip()
+        phone_digits = normalize_phone_last10(raw_phone)
+        phone_val = phone_digits
+        rl_key = f"{request.remote_addr}:{phone_digits}"
+
+        if _check_rate_limit(rl_key):
+            flash("Too many login attempts. Please wait 10 minutes or contact Parthiv / BoD Team.", "error")
+            return render_template("login.html", step="phone", phone_val=phone_val), 429
+
+        if len(phone_digits) < 7:
+            flash("Enter your 10-digit registered mobile number.", "error")
+            return render_template("login.html", step="phone", phone_val=raw_phone)
+
+        with db_conn() as con:
+            existing = con.execute("SELECT * FROM mc_accounts WHERE phone_digits = ?", (phone_digits,)).fetchone()
+
+        if action == "check_phone":
+            if existing:
+                step = "password"
+                existing_name = existing["full_name"]
+            else:
+                reg = lookup_hub_registration(phone_digits)
+                if not reg:
+                    flash(
+                        "This mobile number is not registered on UDAAN HUB yet. Please complete registration first or contact Parthiv / BoD Desk.",
+                        "error",
+                    )
+                    step = "phone"
+                else:
+                    step = "create_password"
+                    preview_reg = reg
+            return render_template(
+                "login.html",
+                step=step,
+                phone_val=phone_digits,
+                preview_reg=preview_reg,
+                existing_name=existing_name,
+            )
+
+        if action == "create_password":
+            pw = request.form.get("password", "")
+            confirm = request.form.get("confirm_password", "")
+            reg = lookup_hub_registration(phone_digits)
+            if not reg:
+                flash("Registration check failed for this number on UDAAN HUB.", "error")
+                return render_template("login.html", step="phone", phone_val=phone_digits)
+            if existing:
+                flash("Account already exists for this phone number. Enter your password to sign in.", "info")
+                return render_template("login.html", step="password", phone_val=phone_digits, existing_name=existing["full_name"])
+            if len(pw) < 4:
+                flash("Create a password of at least 4 characters.", "error")
+                return render_template("login.html", step="create_password", phone_val=phone_digits, preview_reg=reg)
+            if pw != confirm:
+                flash("Password and confirm password do not match.", "error")
+                return render_template("login.html", step="create_password", phone_val=phone_digits, preview_reg=reg)
+
+            with db_conn() as con:
+                con.execute(
+                    """
+                    INSERT INTO mc_accounts (
+                        phone_digits, reg_id, pass_code, full_name, slab_name, zone, food, home_club,
+                        payment_status, guest_count, partner_name, partner_food, qr_token, password_hash, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        phone_digits,
+                        reg.get("reg_id"),
+                        reg.get("pass_code"),
+                        reg.get("full_name") or "Delegate",
+                        reg.get("slab_name") or "Member",
+                        reg.get("zone") or "Unassigned",
+                        reg.get("food") or "Regular",
+                        reg.get("home_club") or "",
+                        reg.get("payment_status") or "Paid",
+                        int(reg.get("guest_count") or 1),
+                        reg.get("partner_name") or None,
+                        reg.get("partner_food") or None,
+                        reg.get("qr_token") or None,
+                        generate_password_hash(pw),
+                        datetime.now().isoformat(timespec="seconds"),
+                    ),
+                )
+            _clear_fail(rl_key)
+            session.clear()
+            session.permanent = True
+            session["member_phone"] = phone_digits
+            session["csrf"] = secrets.token_urlsafe(24)
+            flash(f"Welcome to UDAAN : HIGH FIVE, {reg.get('full_name')}!", "success")
+            return redirect(url_for("member.home"))
+
+        if action == "verify_password":
+            pw = request.form.get("password", "")
+            if not existing or not check_password_hash(existing["password_hash"], pw):
+                _add_fail(rl_key)
+                flash("Incorrect password. Try again or ask the BoD Organizer Desk to reset it.", "error")
+                return render_template(
+                    "login.html",
+                    step="password",
+                    phone_val=phone_digits,
+                    existing_name=existing["full_name"] if existing else "",
+                )
+            latest_reg = lookup_hub_registration(phone_digits)
+            if latest_reg:
+                _sync_member_from_reg(phone_digits, latest_reg)
+            _clear_fail(rl_key)
+            session.clear()
+            session.permanent = True
+            session["member_phone"] = phone_digits
+            session["csrf"] = secrets.token_urlsafe(24)
+            return redirect(url_for("member.home"))
+
+    return render_template("login.html", step=step, phone_val=phone_val)
+
+
+@bp.get("/logout")
+def logout():
+    session.pop("member_phone", None)
+    return redirect(url_for("member.login"))
+
+
+@bp.get("/")
+@member_required
+def home():
+    m = _current_member()
+    assert m is not None
+    with db_conn() as con:
+        schedule = [dict(r) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id LIMIT 3").fetchall()]
+        challenges = con.execute("SELECT COUNT(*) AS n FROM mc_challenges").fetchone()["n"]
+        done = con.execute(
+            "SELECT COUNT(*) AS n FROM mc_member_progress WHERE phone_digits = ?",
+            (m["phone_digits"],),
+        ).fetchone()["n"]
+        memories_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_memories").fetchone()["n"]
+        polls_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_polls WHERE is_active = 1").fetchone()["n"]
+    return render_template(
+        "home.html",
+        schedule=schedule,
+        challenge_total=int(challenges or 5),
+        challenge_done=int(done or 0),
+        memories_cnt=int(memories_cnt or 0),
+        polls_cnt=int(polls_cnt or 0),
+    )
+
+
+@bp.get("/pass")
+@member_required
+def digital_pass():
+    return render_template("pass.html")
+
+
+@bp.get("/pass.png")
+@member_required
+def digital_pass_png():
+    m = _current_member()
+    assert m is not None
+    buf = render_member_pass_png(m, request.url_root)
+    return send_file(buf, mimetype="image/png", as_attachment=False, download_name=f"{m.get('pass_code') or 'UDAAN'}-pass.png")
+
+
+@bp.get("/certificate")
+@member_required
+def certificate():
+    m = _current_member()
+    assert m is not None
+    with db_conn() as con:
+        done = con.execute("SELECT COUNT(*) AS n FROM mc_member_progress WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()["n"]
+    return render_template("certificate.html", challenge_done=int(done or 0))
+
+
+@bp.get("/certificate.png")
+@member_required
+def certificate_png():
+    m = _current_member()
+    assert m is not None
+    with db_conn() as con:
+        done = con.execute("SELECT COUNT(*) AS n FROM mc_member_progress WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()["n"]
+    buf = render_certificate_png(m, get_cfg("cert_signoff", "UDAAN : HIGH FIVE Host Committee"), challenge_done=int(done or 0))
+    return send_file(buf, mimetype="image/png", as_attachment=False, download_name=f"UDAAN-Certificate-{m['phone_digits'][-4:]}.png")
+
+
+@bp.get("/schedule")
+@member_required
+def schedule():
+    with db_conn() as con:
+        rows = [dict(r) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id").fetchall()]
+    days: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        days.setdefault(r["day_label"], []).append(r)
+    return render_template("schedule.html", days=days)
+
+
+@bp.get("/challenge")
+@member_required
+def challenge():
+    m = _current_member()
+    assert m is not None
+    with db_conn() as con:
+        tasks = [dict(r) for r in con.execute("SELECT * FROM mc_challenges ORDER BY sort_order, id").fetchall()]
+        prog_rows = con.execute(
+            "SELECT task_key, completed_at, note FROM mc_member_progress WHERE phone_digits = ?",
+            (m["phone_digits"],),
+        ).fetchall()
+    done_map = {r["task_key"]: dict(r) for r in prog_rows}
+    for t in tasks:
+        t["completed"] = t["task_key"] in done_map
+        t["completed_at"] = done_map.get(t["task_key"], {}).get("completed_at", "")
+        t["note"] = done_map.get(t["task_key"], {}).get("note", "")
+    done_cnt = sum(1 for t in tasks if t["completed"])
+    return render_template("challenge.html", tasks=tasks, done_cnt=done_cnt, total_cnt=len(tasks))
+
+
+@bp.post("/challenge/toggle")
+@member_required
+def challenge_toggle():
+    m = _current_member()
+    assert m is not None
+    task_key = request.form.get("task_key", "").strip()
+    note = request.form.get("note", "").strip()[:160]
+    with db_conn() as con:
+        valid = con.execute("SELECT 1 FROM mc_challenges WHERE task_key = ?", (task_key,)).fetchone()
+        if not valid:
+            abort(404)
+        exists = con.execute(
+            "SELECT 1 FROM mc_member_progress WHERE phone_digits = ? AND task_key = ?",
+            (m["phone_digits"], task_key),
+        ).fetchone()
+        if exists:
+            con.execute(
+                "DELETE FROM mc_member_progress WHERE phone_digits = ? AND task_key = ?",
+                (m["phone_digits"], task_key),
+            )
+            state = "undone"
+        else:
+            con.execute(
+                "INSERT INTO mc_member_progress(phone_digits, task_key, completed_at, note) VALUES(?, ?, ?, ?)",
+                (m["phone_digits"], task_key, datetime.now().isoformat(timespec="seconds"), note),
+            )
+            state = "done"
+    if _is_json():
+        return jsonify({"ok": True, "state": state})
+    flash("HIGH FIVE Challenge updated!" if state == "done" else "Task unmarked.", "success")
+    return redirect(url_for("member.challenge"))
+
+
+@bp.get("/stage")
+@member_required
+def stage():
+    m = _current_member()
+    assert m is not None
+    with db_conn() as con:
+        poll_rows = [dict(r) for r in con.execute("SELECT * FROM mc_polls WHERE is_active = 1 ORDER BY id DESC").fetchall()]
+        votes_rows = con.execute("SELECT poll_id, phone_digits, option_idx FROM mc_poll_votes").fetchall()
+        qna_rows = [dict(r) for r in con.execute("SELECT * FROM mc_qna ORDER BY is_answered ASC, upvotes DESC, id DESC LIMIT 50").fetchall()]
+        qna_voted = {
+            r["qna_id"]
+            for r in con.execute("SELECT qna_id FROM mc_qna_votes WHERE phone_digits = ?", (m["phone_digits"],)).fetchall()
+        }
+
+    polls = []
+    for p in poll_rows:
+        opts = json.loads(p["options_json"])
+        p_votes = [v for v in votes_rows if int(v["poll_id"]) == int(p["id"])]
+        total_v = len(p_votes)
+        my_choice = next((int(v["option_idx"]) for v in p_votes if v["phone_digits"] == m["phone_digits"]), -1)
+        counts = [sum(1 for v in p_votes if int(v["option_idx"]) == idx) for idx in range(len(opts))]
+        polls.append(
+            {
+                "id": p["id"],
+                "question": p["question"],
+                "total_votes": total_v,
+                "my_choice": my_choice,
+                "options": [
+                    {
+                        "idx": idx,
+                        "label": lbl,
+                        "votes": counts[idx],
+                        "pct": round((counts[idx] / total_v) * 100, 1) if total_v else 0,
+                    }
+                    for idx, lbl in enumerate(opts)
+                ],
+            }
+        )
+
+    for q in qna_rows:
+        q["i_upvoted"] = q["id"] in qna_voted
+
+    return render_template("stage.html", polls=polls, qna_rows=qna_rows)
+
+
+@bp.post("/polls/<int:pid>/vote")
+@member_required
+def poll_vote(pid: int):
+    m = _current_member()
+    assert m is not None
+    opt_idx = request.form.get("option_idx", type=int)
+    with db_conn() as con:
+        poll = con.execute("SELECT options_json FROM mc_polls WHERE id = ? AND is_active = 1", (pid,)).fetchone()
+        if not poll:
+            abort(404)
+        opts = json.loads(poll["options_json"])
+        if opt_idx is None or opt_idx < 0 or opt_idx >= len(opts):
+            abort(400)
+        con.execute(
+            """
+            INSERT INTO mc_poll_votes(poll_id, phone_digits, option_idx, voted_at)
+            VALUES(?, ?, ?, ?)
+            ON CONFLICT(poll_id, phone_digits) DO UPDATE SET option_idx = excluded.option_idx, voted_at = excluded.voted_at
+            """,
+            (pid, m["phone_digits"], opt_idx, datetime.now().isoformat(timespec="seconds")),
+        )
+    flash("Vote recorded!", "success")
+    return redirect(url_for("member.stage"))
+
+
+@bp.post("/qna/ask")
+@member_required
+def qna_ask():
+    m = _current_member()
+    assert m is not None
+    question = request.form.get("question", "").strip()[:240]
+    if not question:
+        flash("Please type your question or shoutout first.", "error")
+        return redirect(url_for("member.stage"))
+    with db_conn() as con:
+        con.execute(
+            "INSERT INTO mc_qna(phone_digits, author_name, author_zone, question, upvotes, is_answered, created_at) VALUES(?, ?, ?, ?, 1, 0, ?)",
+            (m["phone_digits"], m["full_name"], m.get("zone") or "", question, datetime.now().isoformat(timespec="seconds")),
+        )
+    flash("Posted to Stage Q&A!", "success")
+    return redirect(url_for("member.stage"))
+
+
+@bp.post("/qna/<int:qid>/upvote")
+@member_required
+def qna_upvote(qid: int):
+    m = _current_member()
+    assert m is not None
+    with db_conn() as con:
+        exists = con.execute(
+            "SELECT 1 FROM mc_qna_votes WHERE qna_id = ? AND phone_digits = ?",
+            (qid, m["phone_digits"]),
+        ).fetchone()
+        if exists:
+            con.execute("DELETE FROM mc_qna_votes WHERE qna_id = ? AND phone_digits = ?", (qid, m["phone_digits"]))
+            con.execute("UPDATE mc_qna SET upvotes = CASE WHEN upvotes > 0 THEN upvotes - 1 ELSE 0 END WHERE id = ?", (qid,))
+        else:
+            con.execute("INSERT INTO mc_qna_votes(qna_id, phone_digits) VALUES(?, ?)", (qid, m["phone_digits"]))
+            con.execute("UPDATE mc_qna SET upvotes = upvotes + 1 WHERE id = ?", (qid,))
+    return redirect(url_for("member.stage"))
+
+
+@bp.route("/memories", methods=["GET", "POST"])
+@member_required
+def memories():
+    m = _current_member()
+    assert m is not None
+    if request.method == "POST":
+        caption = request.form.get("caption", "").strip()[:220]
+        photo = request.files.get("photo")
+        saved_photo = None
+        if photo and getattr(photo, "filename", ""):
+            try:
+                saved_photo = save_image_upload(photo, max_dim=1280, square_crop=False)
+            except ValueError as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("member.memories"))
+        if not caption and not saved_photo:
+            flash("Add a photo or a short memory note before posting.", "error")
+            return redirect(url_for("member.memories"))
+
+        with db_conn() as con:
+            con.execute(
+                """
+                INSERT INTO mc_memories(phone_digits, author_name, author_zone, caption, photo_file, likes, created_at)
+                VALUES(?, ?, ?, ?, ?, 0, ?)
+                """,
+                (
+                    m["phone_digits"],
+                    m["full_name"],
+                    m.get("zone") or "",
+                    caption,
+                    saved_photo,
+                    datetime.now().isoformat(timespec="seconds"),
+                ),
+            )
+            # Automatically credit HIGH FIVE Challenge "memory_wall" task when posting!
+            has_task = con.execute("SELECT 1 FROM mc_challenges WHERE task_key = 'memory_wall'").fetchone()
+            if has_task:
+                con.execute(
+                    "INSERT INTO mc_member_progress(phone_digits, task_key, completed_at, note) VALUES(?, 'memory_wall', ?, 'Shared a memory') ON CONFLICT(phone_digits, task_key) DO NOTHING",
+                    (m["phone_digits"], datetime.now().isoformat(timespec="seconds")),
+                )
+        flash("Shared to the UDAAN Memory Wall!", "success")
+        return redirect(url_for("member.memories"))
+
+    with db_conn() as con:
+        rows = [dict(r) for r in con.execute("SELECT * FROM mc_memories ORDER BY id DESC LIMIT 60").fetchall()]
+        liked = {
+            r["memory_id"]
+            for r in con.execute("SELECT memory_id FROM mc_memory_likes WHERE phone_digits = ?", (m["phone_digits"],)).fetchall()
+        }
+    for r in rows:
+        r["i_liked"] = r["id"] in liked
+        r["photo_url"] = url_for("member.media_file", filename=r["photo_file"]) if r.get("photo_file") else ""
+    return render_template("memories.html", items=rows)
+
+
+@bp.post("/memories/<int:mid>/like")
+@member_required
+def memory_like(mid: int):
+    m = _current_member()
+    assert m is not None
+    with db_conn() as con:
+        exists = con.execute(
+            "SELECT 1 FROM mc_memory_likes WHERE memory_id = ? AND phone_digits = ?",
+            (mid, m["phone_digits"]),
+        ).fetchone()
+        if exists:
+            con.execute("DELETE FROM mc_memory_likes WHERE memory_id = ? AND phone_digits = ?", (mid, m["phone_digits"]))
+            con.execute("UPDATE mc_memories SET likes = CASE WHEN likes > 0 THEN likes - 1 ELSE 0 END WHERE id = ?", (mid,))
+        else:
+            con.execute("INSERT INTO mc_memory_likes(memory_id, phone_digits) VALUES(?, ?)", (mid, m["phone_digits"]))
+            con.execute("UPDATE mc_memories SET likes = likes + 1 WHERE id = ?", (mid,))
+    return redirect(url_for("member.memories"))
+
+
+@bp.get("/sponsors")
+@member_required
+def sponsors():
+    with db_conn() as con:
+        custom = [dict(r) for r in con.execute("SELECT * FROM mc_sponsors ORDER BY sort_order, id DESC").fetchall()]
+    for s in custom:
+        s["logo_url"] = url_for("member.media_file", filename=s["logo_file"]) if s.get("logo_file") else ""
+
+    hub_sponsors = sync_sponsors_from_hub()
+    known_names = {s["name"].strip().lower() for s in custom}
+    for hs in hub_sponsors:
+        nm = str(hs.get("name") or "").strip()
+        if nm and nm.lower() not in known_names:
+            custom.append(
+                {
+                    "id": 0,
+                    "name": nm,
+                    "tier": hs.get("tier") or "Partner",
+                    "tagline": "Official UDAAN : HIGH FIVE Sponsor",
+                    "offer_text": "",
+                    "website_url": "",
+                    "logo_url": "",
+                }
+            )
+    return render_template("sponsors.html", sponsors=custom)
+
+
+@bp.route("/feedback", methods=["GET", "POST"])
+@member_required
+def feedback():
+    m = _current_member()
+    assert m is not None
+    if request.method == "POST":
+        rating = request.form.get("rating", type=int) or 5
+        rating = max(1, min(5, rating))
+        fav = request.form.get("favorite_moment", "").strip()[:260]
+        sugg = request.form.get("suggestion", "").strip()[:300]
+        with db_conn() as con:
+            con.execute(
+                """
+                INSERT INTO mc_feedback(phone_digits, author_name, rating, favorite_moment, suggestion, submitted_at)
+                VALUES(?, ?, ?, ?, ?, ?)
+                ON CONFLICT(phone_digits) DO UPDATE SET
+                    author_name = excluded.author_name,
+                    rating = excluded.rating,
+                    favorite_moment = excluded.favorite_moment,
+                    suggestion = excluded.suggestion,
+                    submitted_at = excluded.submitted_at
+                """,
+                (m["phone_digits"], m["full_name"], rating, fav, sugg, datetime.now().isoformat(timespec="seconds")),
+            )
+        flash("Thank you for rating UDAAN : HIGH FIVE! Your feedback helps us make every event better.", "success")
+        return redirect(url_for("member.feedback"))
+
+    with db_conn() as con:
+        my_fb = con.execute("SELECT * FROM mc_feedback WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()
+    return render_template("feedback.html", my_fb=dict(my_fb) if my_fb else None)
+
+
+@bp.route("/profile", methods=["GET", "POST"])
+@member_required
+def profile():
+    m = _current_member()
+    assert m is not None
+    if request.method == "POST":
+        kind = request.form.get("kind", "bio")
+        if kind == "password":
+            old_pw = request.form.get("old", "")
+            new_pw = request.form.get("new", "")
+            if not check_password_hash(m["password_hash"], old_pw):
+                flash("Current password is incorrect.", "error")
+            elif len(new_pw) < 4:
+                flash("New password must be at least 4 characters.", "error")
+            else:
+                with db_conn() as con:
+                    con.execute("UPDATE mc_accounts SET password_hash = ? WHERE phone_digits = ?", (generate_password_hash(new_pw), m["phone_digits"]))
+                flash("Your Member App password has been updated.", "success")
+            return redirect(url_for("member.profile"))
+
+        bio = request.form.get("bio", "").strip()[:200]
+        ig = request.form.get("instagram_handle", "").strip().lstrip("@").split("?")[0].strip("/")[:40]
+        av_file = m.get("avatar_file")
+        up = request.files.get("avatar")
+        if up and getattr(up, "filename", ""):
+            try:
+                av_file = save_image_upload(up, max_dim=400, square_crop=True)
+            except ValueError as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("member.profile"))
+        with db_conn() as con:
+            con.execute(
+                "UPDATE mc_accounts SET bio = ?, instagram_handle = ?, avatar_file = ? WHERE phone_digits = ?",
+                (bio or None, ig or None, av_file, m["phone_digits"]),
+            )
+        flash("Delegate profile saved!", "success")
+        return redirect(url_for("member.profile"))
+
+    return render_template("profile.html")
+
+
+# ---------- Organizer Studio (/manage — Host / Event Content Controls) ----------
+
+
+@bp.route("/manage/login", methods=["GET", "POST"])
+def manage_login():
+    if session.get("is_organizer"):
+        return redirect(url_for("member.manage"))
+    if request.method == "POST":
+        pw = request.form.get("password", "")
+        if secrets.compare_digest(pw, _get_organizer_password()):
+            session["is_organizer"] = True
+            flash("Organizer Event Studio unlocked.", "success")
+            return redirect(url_for("member.manage"))
+        flash("Incorrect Organizer password.", "error")
+    return render_template("manage_login.html")
+
+
+@bp.get("/manage/logout")
+def manage_logout():
+    session.pop("is_organizer", None)
+    return redirect(url_for("member.home"))
+
+
+@bp.route("/manage", methods=["GET", "POST"])
+@organizer_required
+def manage():
+    if request.method == "POST":
+        kind = request.form.get("kind", "")
+        if kind == "config":
+            for k in ("event_title", "event_subtitle", "event_dates", "photo_vault_url", "aftermovie_url", "helpline_name", "helpline_phone", "jaisalmer_tips", "cert_signoff"):
+                set_cfg(k, request.form.get(k, "").strip())
+            flash("Event Guide settings saved!", "success")
+        elif kind == "schedule_add":
+            with db_conn() as con:
+                con.execute(
+                    "INSERT INTO mc_schedule(day_label, time_range, title, venue, dress_code, description, map_url, sort_order) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        request.form.get("day_label", "Day 1").strip(),
+                        request.form.get("time_range", "").strip(),
+                        request.form.get("title", "").strip(),
+                        request.form.get("venue", "").strip(),
+                        request.form.get("dress_code", "").strip(),
+                        request.form.get("description", "").strip(),
+                        request.form.get("map_url", "").strip(),
+                        request.form.get("sort_order", type=int) or 10,
+                    ),
+                )
+            flash("Schedule session added!", "success")
+        elif kind == "schedule_delete":
+            sid = request.form.get("id", type=int)
+            with db_conn() as con:
+                con.execute("DELETE FROM mc_schedule WHERE id = ?", (sid,))
+            flash("Schedule session removed.", "success")
+        elif kind == "sponsor_add":
+            logo_file = None
+            up = request.files.get("logo")
+            if up and getattr(up, "filename", ""):
+                try:
+                    logo_file = save_image_upload(up, max_dim=500, square_crop=False)
+                except ValueError as exc:
+                    flash(str(exc), "error")
+                    return redirect(url_for("member.manage"))
+            with db_conn() as con:
+                con.execute(
+                    "INSERT INTO mc_sponsors(name, tier, tagline, offer_text, website_url, logo_file, sort_order) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        request.form.get("name", "").strip(),
+                        request.form.get("tier", "Partner").strip(),
+                        request.form.get("tagline", "").strip(),
+                        request.form.get("offer_text", "").strip(),
+                        request.form.get("website_url", "").strip(),
+                        logo_file,
+                        1,
+                    ),
+                )
+            flash("Sponsor card added!", "success")
+        elif kind == "sponsor_delete":
+            sid = request.form.get("id", type=int)
+            with db_conn() as con:
+                con.execute("DELETE FROM mc_sponsors WHERE id = ?", (sid,))
+            flash("Sponsor removed.", "success")
+        elif kind == "poll_add":
+            q = request.form.get("question", "").strip()
+            opts = [o.strip() for o in request.form.get("options", "").splitlines() if o.strip()]
+            if q and len(opts) >= 2:
+                with db_conn() as con:
+                    con.execute(
+                        "INSERT INTO mc_polls(question, options_json, is_active, created_at) VALUES(?, ?, 1, ?)",
+                        (q, json.dumps(opts), datetime.now().isoformat(timespec="seconds")),
+                    )
+                flash("Live Stage Poll published!", "success")
+            else:
+                flash("Enter a poll question and at least 2 options (one per line).", "error")
+        elif kind == "poll_delete":
+            pid = request.form.get("id", type=int)
+            with db_conn() as con:
+                con.execute("DELETE FROM mc_poll_votes WHERE poll_id = ?", (pid,))
+                con.execute("DELETE FROM mc_polls WHERE id = ?", (pid,))
+            flash("Poll removed.", "success")
+        elif kind == "qna_mark":
+            qid = request.form.get("id", type=int)
+            with db_conn() as con:
+                con.execute("UPDATE mc_qna SET is_answered = 1 WHERE id = ?", (qid,))
+            flash("Marked Q&A question answered.", "success")
+        elif kind == "member_reset_pw":
+            ph = normalize_phone_last10(request.form.get("phone", ""))
+            with db_conn() as con:
+                con.execute("DELETE FROM mc_accounts WHERE phone_digits = ?", (ph,))
+            flash(f"Reset login for {ph}. They can now create a fresh password on next login.", "success")
+        elif kind == "roster_csv":
+            txt = request.form.get("roster_csv", "").strip()
+            cnt = 0
+            if txt:
+                reader = csv.DictReader(io.StringIO(txt))
+                with db_conn() as con:
+                    for row in reader:
+                        ph = normalize_phone_last10(row.get("Phone") or row.get("phone") or "")
+                        nm = (row.get("Name") or row.get("name") or "").strip()
+                        if len(ph) >= 7 and nm:
+                            con.execute(
+                                """
+                                INSERT INTO mc_roster_fallback(phone_digits, reg_id, pass_code, full_name, slab_name, zone, food, home_club, payment_status, guest_count, partner_name, partner_food)
+                                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                ON CONFLICT(phone_digits) DO UPDATE SET
+                                    full_name = excluded.full_name, slab_name = excluded.slab_name, zone = excluded.zone, food = excluded.food
+                                """,
+                                (
+                                    ph,
+                                    0,
+                                    (row.get("ID") or f"UDAAN-{ph[-4:]}").strip(),
+                                    nm,
+                                    (row.get("Slab") or "Member").strip(),
+                                    format_zone_label(row.get("Zone")),
+                                    format_food_label(row.get("Food")),
+                                    (row.get("Home Club") or "").strip(),
+                                    (row.get("Payment Status") or "Paid").strip(),
+                                    int(row.get("Guests") or 1),
+                                    (row.get("Partner Name") or "").strip(),
+                                    format_food_label(row.get("Partner Food")) if row.get("Partner Food") else "",
+                                ),
+                            )
+                            cnt += 1
+            flash(f"Loaded {cnt} verified member phone(s) into fallback roster.", "success")
+        return redirect(url_for("member.manage"))
+
+    with db_conn() as con:
+        schedule_rows = [dict(r) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id").fetchall()]
+        sponsor_rows = [dict(r) for r in con.execute("SELECT * FROM mc_sponsors ORDER BY sort_order, id DESC").fetchall()]
+        poll_rows = [dict(r) for r in con.execute("SELECT * FROM mc_polls ORDER BY id DESC").fetchall()]
+        qna_rows = [dict(r) for r in con.execute("SELECT * FROM mc_qna ORDER BY is_answered ASC, upvotes DESC").fetchall()]
+        fb_rows = [dict(r) for r in con.execute("SELECT * FROM mc_feedback ORDER BY submitted_at DESC").fetchall()]
+        accounts_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_accounts").fetchone()["n"]
+        finishers = [
+            dict(r)
+            for r in con.execute(
+                """
+                SELECT a.full_name, a.phone_digits, a.zone, a.slab_name, COUNT(p.task_key) AS done_cnt
+                FROM mc_accounts a
+                JOIN mc_member_progress p ON p.phone_digits = a.phone_digits
+                GROUP BY a.phone_digits, a.full_name, a.zone, a.slab_name
+                HAVING COUNT(p.task_key) >= 5
+                """
+            ).fetchall()
+        ]
+    return render_template(
+        "manage.html",
+        schedule_rows=schedule_rows,
+        sponsor_rows=sponsor_rows,
+        poll_rows=poll_rows,
+        qna_rows=qna_rows,
+        fb_rows=fb_rows,
+        accounts_cnt=accounts_cnt,
+        finishers=finishers,
+    )
