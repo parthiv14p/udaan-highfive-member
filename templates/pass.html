@@ -59,7 +59,7 @@
       </div>
 
       <div style="margin-top:20px;padding:12px 14px;background:var(--surface-soft);border:1px solid var(--line);border-radius:12px;font-size:12.5px;color:var(--muted);">
-        Need help at the venue? Reach <strong>{{ cfg.helpline_name or 'Hospitality Desk' }}</strong> at <span class="mono">{{ cfg.helpline_phone or '+91 98250 00000' }}</span>.
+        Need help at the venue? Reach <strong>{{ cfg.helpline_name or 'Parthiv / Registration Desk' }}</strong> at <a class="mono" href="tel:{{ (cfg.helpline_phone or '+91 91043 14103')|replace(' ', '') }}" style="color:var(--plum);font-weight:700;">{{ cfg.helpline_phone or '+91 91043 14103' }}</a>.
       </div>
     </div>
   </div>

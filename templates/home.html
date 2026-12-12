@@ -53,8 +53,8 @@
 
     <div class="stat-card">
       <div class="stat-label">Helpline Desk</div>
-      <div class="stat-value" style="font-size:18px;margin-top:4px;">{{ cfg.helpline_name or 'Hospitality Desk' }}</div>
-      <div class="stat-hint mono">{{ cfg.helpline_phone or '+91 98250 00000' }}</div>
+      <div class="stat-value" style="font-size:18px;margin-top:4px;">{{ cfg.helpline_name or 'Parthiv / Registration Desk' }}</div>
+      <div class="stat-hint mono"><a href="tel:{{ (cfg.helpline_phone or '+91 91043 14103')|replace(' ', '') }}" style="color:var(--plum);font-weight:700;">{{ cfg.helpline_phone or '+91 91043 14103' }}</a></div>
     </div>
   </section>
 

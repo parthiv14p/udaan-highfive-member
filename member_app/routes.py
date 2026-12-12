@@ -286,7 +286,7 @@ def login():
         rl_key = f"{request.remote_addr}:{phone_digits}"
 
         if _check_rate_limit(rl_key):
-            flash("Too many login attempts. Please wait 10 minutes or contact Parthiv / BoD Team.", "error")
+            flash("Too many login attempts. Please wait 10 minutes or contact Parthiv / Registration Desk (+91 91043 14103).", "error")
             return render_template("login.html", step="phone", phone_val=phone_val), 429
 
         if len(phone_digits) < 7:
@@ -304,7 +304,7 @@ def login():
                 reg = lookup_hub_registration(phone_digits)
                 if not reg:
                     flash(
-                        "This mobile number is not registered on UDAAN HUB yet. Please complete registration first or contact Parthiv / BoD Desk.",
+                        "This mobile number is not registered on UDAAN HUB yet. Please complete registration first or contact Parthiv / Registration Desk (+91 91043 14103).",
                         "error",
                     )
                     step = "phone"

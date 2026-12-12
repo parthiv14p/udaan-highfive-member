@@ -22,7 +22,7 @@
           <span>Only UDAAN HUB registered delegates can unlock</span>
         </div>
         <div style="font-size:12.5px;color:var(--muted);">
-          Need registration support? Contact <strong>Parthiv / Registration Desk</strong> ({{ cfg.helpline_phone or '+91 98250 00000' }}).
+          Need registration support? Contact <strong>Parthiv / Registration Desk</strong> (<a href="tel:{{ (cfg.helpline_phone or '+91 91043 14103')|replace(' ', '') }}" style="color:var(--plum);font-weight:700;">{{ cfg.helpline_phone or '+91 91043 14103' }}</a>).
         </div>
       </div>
     </div>
@@ -81,7 +81,7 @@
       </form>
       <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;">
         <a href="{{ url_for('member.login') }}" style="font-weight:700;color:var(--plum);">&larr; Switch number</a>
-        <span class="muted">Forgot password? Ask Registration Desk to reset.</span>
+        <span class="muted">Forgot password? Ask Parthiv / Registration Desk (<span class="mono">{{ cfg.helpline_phone or '+91 91043 14103' }}</span>) to reset.</span>
       </div>
 
       {% elif step == 'admin' %}

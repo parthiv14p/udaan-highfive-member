@@ -51,8 +51,8 @@
     <h3 class="font-display" style="margin:0 0 8px;font-size:18px;">Jaisalmer Local Tips &amp; Hospitality Helpline</h3>
     <p style="margin:0 0 10px;color:var(--ink-2);font-size:14px;line-height:1.55;">{{ cfg.jaisalmer_tips }}</p>
     <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:13.5px;">
-      <span><strong>Desk:</strong> {{ cfg.helpline_name or 'UDAAN Hospitality Desk' }}</span>
-      <span><strong>Phone:</strong> <span class="mono">{{ cfg.helpline_phone or '+91 98250 00000' }}</span></span>
+      <span><strong>Desk:</strong> {{ cfg.helpline_name or 'Parthiv / Registration Desk' }}</span>
+      <span><strong>Phone:</strong> <a class="mono" href="tel:{{ (cfg.helpline_phone or '+91 91043 14103')|replace(' ', '') }}" style="color:var(--plum);font-weight:700;">{{ cfg.helpline_phone or '+91 91043 14103' }}</a></span>
     </div>
   </section>
 </main>

@@ -96,7 +96,9 @@ class MemberAppTestCase(unittest.TestCase):
         client = self.app.test_client()
         r = client.get("/login")
         self.assertEqual(r.status_code, 200)
-        csrf = self._get_csrf(r.get_data(as_text=True))
+        login_html = r.get_data(as_text=True)
+        self.assertIn("+91 91043 14103", login_html)
+        csrf = self._get_csrf(login_html)
 
         # Unknown mobile number
         r_unknown = client.post("/login", data={"_csrf": csrf, "action": "check_phone", "phone": "9111122222"})
@@ -149,6 +151,7 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertEqual(r_create.status_code, 200)
         self.assertIn("Namaste, Aarav Shah!", home_html)
         self.assertIn("UDAAN-0012", home_html)
+        self.assertIn("+91 91043 14103", home_html)
 
         # Verify Pass, Certificate, Schedule, Sponsors, Health, Manifest & Service Worker
         for path in ("/", "/pass", "/certificate", "/schedule", "/challenge", "/stage", "/memories", "/sponsors", "/feedback", "/profile", "/health", "/manifest.webmanifest", "/service-worker.js"):

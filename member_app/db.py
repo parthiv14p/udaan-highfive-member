@@ -338,8 +338,8 @@ def _seed_defaults(con: Any) -> None:
         "event_dates": "Jaisalmer · Rajasthan",
         "photo_vault_url": "",
         "aftermovie_url": "",
-        "helpline_phone": "",
-        "helpline_name": "UDAAN Hospitality Desk",
+        "helpline_phone": "+91 91043 14103",
+        "helpline_name": "Parthiv / Registration Desk",
         "jaisalmer_tips": (
             "1. Daytime Desert Sun (~28°C): Carry sunglasses, sunscreen, and comfortable cotton/linen outfits.\n"
             "2. Desert Nights (~12°C): Bring a light shawl or jacket for sunset dunes and bonfire sessions.\n"
@@ -353,6 +353,14 @@ def _seed_defaults(con: Any) -> None:
             "INSERT INTO mc_config(key, value) VALUES(?, ?) ON CONFLICT(key) DO NOTHING",
             (k, v),
         )
+    con.execute(
+        "UPDATE mc_config SET value = ? WHERE key = 'helpline_phone' AND COALESCE(TRIM(value), '') = ''",
+        ("+91 91043 14103",),
+    )
+    con.execute(
+        "UPDATE mc_config SET value = ? WHERE key = 'helpline_name' AND value IN ('', 'UDAAN Hospitality Desk')",
+        ("Parthiv / Registration Desk",),
+    )
 
     if con.execute("SELECT COUNT(*) AS n FROM mc_schedule").fetchone()["n"] == 0:
         seed_sched = [
