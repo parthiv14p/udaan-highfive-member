@@ -5,7 +5,7 @@
   <div class="page-head">
     <div>
       <h1>Organizer Event Studio</h1>
-      <p>Live control room for Schedule, Stage Polls, Q&amp;A, Sponsors, Vault links, and Delegate resets.</p>
+      <p>Schedule conference alerts, update live Itinerary &amp; Dress Codes, publish Stage Polls, and manage Delegates.</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <a class="btn btn-outline btn-sm" href="{{ url_for('member.home') }}">&larr; Member View</a>
@@ -15,28 +15,193 @@
 
   <section class="grid-4" style="margin-bottom:20px;">
     <div class="stat-card">
-      <div class="stat-label">Activated Delegates</div>
-      <div class="stat-value">{{ accounts_cnt }}</div>
-      <div class="stat-hint">Created personal passwords</div>
+      <div class="stat-label">Subscribed Phones</div>
+      <div class="stat-value">{{ push_subs_cnt }}</div>
+      <div class="stat-hint">Receiving lock-screen alerts</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">HIGH FIVE Finishers</div>
+      <div class="stat-label">Activated Delegates</div>
+      <div class="stat-value">{{ accounts_cnt }}</div>
+      <div class="stat-hint">Registered member logins</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">5-Task Finishers</div>
       <div class="stat-value">{{ finishers|length }}</div>
-      <div class="stat-hint">Completed 5/5 tasks</div>
+      <div class="stat-hint">Completed all 5 tasks</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">Stage Q&amp;A Items</div>
       <div class="stat-value">{{ qna_rows|length }}</div>
       <div class="stat-hint">Audience questions queued</div>
     </div>
-    <div class="stat-card">
-      <div class="stat-label">Feedback Entries</div>
-      <div class="stat-value">{{ fb_rows|length }}</div>
-      <div class="stat-hint">Submitted ratings</div>
+  </section>
+
+  <!-- Conference & Meeting Phone Notification Composer -->
+  <section class="grid-2" style="align-items:start;margin-bottom:20px;">
+    <div class="card card-elevated" style="border:1.5px solid var(--magenta);">
+      <h2 class="font-display" style="margin:0 0 6px;font-size:19px;">&#128276; Send or Schedule Phone Notification</h2>
+      <p class="muted" style="margin:0 0 14px;font-size:13px;">
+        Notify every attendee phone (iPhone Home Screen App + Android Chrome) instantly or at a scheduled IST date &amp; time.
+      </p>
+      <form method="post" action="{{ url_for('member.manage') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="notify_send" />
+
+        <div class="grid-2">
+          <div class="field">
+            <label>Delivery Mode</label>
+            <select class="select" name="when">
+              <option value="now">Send Now (Immediate)</option>
+              <option value="schedule">Schedule For Date &amp; Time (IST)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Scheduled Date &amp; Time (IST)</label>
+            <input class="input" type="datetime-local" name="scheduled_for" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label>Category</label>
+            <select class="select" name="category">
+              <option value="Conference">Conference</option>
+              <option value="Meeting">Meeting</option>
+              <option value="Gala">Gala / Cultural</option>
+              <option value="Travel">Bus / Travel</option>
+              <option value="Urgent">Urgent Update</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Opens App Page</label>
+            <select class="select" name="link_url">
+              <option value="/schedule">Itinerary &amp; Maps (/schedule)</option>
+              <option value="/alerts">Alerts Center (/alerts)</option>
+              <option value="/stage">Live Stage Polls &amp; Q&amp;A (/stage)</option>
+              <option value="/pass">My QR Pass (/pass)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field"><label>Notification Title</label><input class="input" type="text" name="title" placeholder="e.g., BoD Meeting Starting in 15 Mins" required maxlength="120" /></div>
+        <div class="field"><label>Notification Message</label><textarea class="textarea" name="body" placeholder="Please gather at Heritage Hall. Smart Club Casual attire." required maxlength="280"></textarea></div>
+        <button type="submit" class="btn btn-primary">&#128276; Save / Send Phone Alert</button>
+      </form>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);">
+        <form method="post" action="{{ url_for('member.manage') }}">
+          <input type="hidden" name="_csrf" value="{{ csrf }}" />
+          <input type="hidden" name="kind" value="notify_tick_now" />
+          <button type="submit" class="btn btn-outline btn-sm">Run Due Alert Check Now</button>
+        </form>
+        <form method="post" action="{{ url_for('member.manage') }}">
+          <input type="hidden" name="_csrf" value="{{ csrf }}" />
+          <input type="hidden" name="kind" value="notify_test_all" />
+          <button type="submit" class="btn btn-gold btn-sm">Send Test Push to All Phones</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Scheduled &amp; Sent Phone Alerts</h2>
+      {% if notif_rows %}
+      <div style="display:flex;flex-direction:column;gap:8px;max-height:460px;overflow-y:auto;">
+        {% for nr in notif_rows %}
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 12px;background:var(--surface-soft);border-radius:10px;">
+          <div style="font-size:13px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
+              <span class="badge {{ 'badge-gold' if nr.status == 'scheduled' else 'badge-emerald' }}">{{ nr.status|title }}</span>
+              <span class="badge badge-neutral">{{ nr.category }}</span>
+              <span class="muted" style="font-size:11.5px;">{{ format_ist_short(nr.scheduled_for if nr.status == 'scheduled' else nr.sent_at) }}</span>
+              {% if nr.status == 'sent' %}<span class="muted" style="font-size:11.5px;">&middot; {{ nr.push_sent_count }} push</span>{% endif %}
+            </div>
+            <strong>{{ nr.title }}</strong>
+            <div class="muted">{{ nr.body }}</div>
+          </div>
+          <form method="post" action="{{ url_for('member.manage') }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}" />
+            <input type="hidden" name="kind" value="notify_delete" />
+            <input type="hidden" name="id" value="{{ nr.id }}" />
+            <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="muted" style="margin:0;">No alerts queued or sent yet. Create one on the left!</p>
+      {% endif %}
     </div>
   </section>
 
   <section class="grid-2" style="align-items:start;margin-bottom:20px;">
+    <div class="card card-elevated">
+      <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Add Itinerary Session (With Auto Reminder)</h2>
+      <form method="post" action="{{ url_for('member.manage') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="schedule_add" />
+        <div class="grid-2">
+          <div class="field"><label>Day Label</label><input class="input" type="text" name="day_label" placeholder="Day 1" required /></div>
+          <div class="field"><label>Display Time Range</label><input class="input" type="text" name="time_range" placeholder="10:00 AM - 12:00 PM" required /></div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Category</label>
+            <select class="select" name="category">
+              <option value="Conference">Conference</option>
+              <option value="Meeting">Meeting</option>
+              <option value="Gala">Gala / Cultural</option>
+              <option value="Dining">Dining / Lunch</option>
+              <option value="Travel">Bus / Travel</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Exact Start Time (IST — Optional for Auto Alert)</label>
+            <input class="input" type="datetime-local" name="start_at" />
+          </div>
+        </div>
+        <div class="field"><label>Session / Meeting Title</label><input class="input" type="text" name="title" required /></div>
+        <div class="grid-2">
+          <div class="field"><label>Venue</label><input class="input" type="text" name="venue" required /></div>
+          <div class="field"><label>Dress Code</label><input class="input" type="text" name="dress_code" placeholder="Royal Ethnic" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>Auto Phone Alert</label>
+            <select class="select" name="notify_before_min">
+              <option value="15">15 min before + Start Alert</option>
+              <option value="30">30 min before + Start Alert</option>
+              <option value="60">60 min before + Start Alert</option>
+              <option value="0">At exact start time only</option>
+              <option value="-1">No automatic alert</option>
+            </select>
+          </div>
+          <div class="field"><label>Sort Order</label><input class="input" type="number" name="sort_order" value="10" /></div>
+        </div>
+        <div class="field"><label>Google Maps Pin URL (Optional)</label><input class="input" type="url" name="map_url" placeholder="https://maps.google.com/..." /></div>
+        <div class="field"><label>Description</label><textarea class="textarea" name="description"></textarea></div>
+        <button type="submit" class="btn btn-primary">Add to Itinerary</button>
+      </form>
+
+      {% if schedule_rows %}
+      <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px;">
+        {% for sr in schedule_rows %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;background:var(--surface-soft);border-radius:10px;">
+          <div style="font-size:13px;">
+            <strong>{{ sr.day_label }} &middot; {{ sr.time_range }}</strong> — {{ sr.title }}
+            {% if sr.start_at %}<div class="muted" style="font-size:11.5px;">Alert: {{ format_ist_short(sr.start_at) }} ({{ sr.notify_before_min }}m prior)</div>{% endif %}
+          </div>
+          <form method="post" action="{{ url_for('member.manage') }}">
+            <input type="hidden" name="_csrf" value="{{ csrf }}" />
+            <input type="hidden" name="kind" value="schedule_delete" />
+            <input type="hidden" name="id" value="{{ sr.id }}" />
+            <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+          </form>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
     <div class="card card-elevated">
       <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Event Guide &amp; Vault Settings</h2>
       <form method="post" action="{{ url_for('member.manage') }}">
@@ -56,84 +221,42 @@
         <button type="submit" class="btn btn-primary">Save Event Settings</button>
       </form>
     </div>
-
-    <div style="display:flex;flex-direction:column;gap:16px;">
-      <div class="card card-elevated">
-        <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Publish Live Stage Poll</h2>
-        <form method="post" action="{{ url_for('member.manage') }}">
-          <input type="hidden" name="_csrf" value="{{ csrf }}" />
-          <input type="hidden" name="kind" value="poll_add" />
-          <div class="field"><label>Poll Question</label><input class="input" type="text" name="question" placeholder="Best session at Day 1?" required /></div>
-          <div class="field"><label>Options (one per line, min 2)</label><textarea class="textarea" name="options" placeholder="Keynote&#10;Cultural Showcase&#10;Desert Gala" required></textarea></div>
-          <button type="submit" class="btn btn-primary">Publish Poll</button>
-        </form>
-
-        {% if poll_rows %}
-        <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
-          {% for pr in poll_rows %}
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;background:var(--surface-soft);border-radius:10px;">
-            <span style="font-size:13px;font-weight:700;">{{ pr.question }}</span>
-            <form method="post" action="{{ url_for('member.manage') }}">
-              <input type="hidden" name="_csrf" value="{{ csrf }}" />
-              <input type="hidden" name="kind" value="poll_delete" />
-              <input type="hidden" name="id" value="{{ pr.id }}" />
-              <button type="submit" class="btn btn-outline btn-sm">Delete</button>
-            </form>
-          </div>
-          {% endfor %}
-        </div>
-        {% endif %}
-      </div>
-
-      <div class="card card-elevated">
-        <h2 class="font-display" style="margin:0 0 10px;font-size:19px;">Reset Member Password</h2>
-        <p class="muted" style="margin:0 0 12px;font-size:13px;">Clears a delegate's password so they can set a fresh one on next sign-in.</p>
-        <form method="post" action="{{ url_for('member.manage') }}" style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input type="hidden" name="_csrf" value="{{ csrf }}" />
-          <input type="hidden" name="kind" value="member_reset_pw" />
-          <input class="input" style="flex:1;min-width:180px;" type="text" name="phone" placeholder="10-digit mobile number" required />
-          <button type="submit" class="btn btn-outline">Reset Login</button>
-        </form>
-      </div>
-    </div>
   </section>
 
   <section class="grid-2" style="align-items:start;margin-bottom:20px;">
     <div class="card card-elevated">
-      <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Add Schedule Session</h2>
+      <h2 class="font-display" style="margin:0 0 12px;font-size:19px;">Publish Live Stage Poll</h2>
       <form method="post" action="{{ url_for('member.manage') }}">
         <input type="hidden" name="_csrf" value="{{ csrf }}" />
-        <input type="hidden" name="kind" value="schedule_add" />
-        <div class="grid-2">
-          <div class="field"><label>Day Label</label><input class="input" type="text" name="day_label" placeholder="Day 1" required /></div>
-          <div class="field"><label>Time Range</label><input class="input" type="text" name="time_range" placeholder="10:00 AM - 12:00 PM" required /></div>
-        </div>
-        <div class="field"><label>Session Title</label><input class="input" type="text" name="title" required /></div>
-        <div class="grid-2">
-          <div class="field"><label>Venue</label><input class="input" type="text" name="venue" required /></div>
-          <div class="field"><label>Dress Code</label><input class="input" type="text" name="dress_code" placeholder="Royal Ethnic" /></div>
-        </div>
-        <div class="field"><label>Google Maps Pin URL (Optional)</label><input class="input" type="url" name="map_url" placeholder="https://maps.google.com/..." /></div>
-        <div class="field"><label>Description</label><textarea class="textarea" name="description"></textarea></div>
-        <div class="field"><label>Sort Order</label><input class="input" type="number" name="sort_order" value="10" /></div>
-        <button type="submit" class="btn btn-primary">Add Session</button>
+        <input type="hidden" name="kind" value="poll_add" />
+        <div class="field"><label>Poll Question</label><input class="input" type="text" name="question" placeholder="Best session at Day 1?" required /></div>
+        <div class="field"><label>Options (one per line, min 2)</label><textarea class="textarea" name="options" placeholder="Keynote&#10;Cultural Showcase&#10;Desert Gala" required></textarea></div>
+        <button type="submit" class="btn btn-primary">Publish Poll</button>
       </form>
 
-      {% if schedule_rows %}
-      <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px;">
-        {% for sr in schedule_rows %}
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;background:var(--surface-soft);border-radius:10px;">
-          <div style="font-size:13px;"><strong>{{ sr.day_label }} &middot; {{ sr.time_range }}</strong> — {{ sr.title }}</div>
+      {% if poll_rows %}
+      <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
+        {% for pr in poll_rows %}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;background:var(--surface-soft);border-radius:10px;">
+          <span style="font-size:13px;font-weight:700;">{{ pr.question }}</span>
           <form method="post" action="{{ url_for('member.manage') }}">
             <input type="hidden" name="_csrf" value="{{ csrf }}" />
-            <input type="hidden" name="kind" value="schedule_delete" />
-            <input type="hidden" name="id" value="{{ sr.id }}" />
-            <button type="submit" class="btn btn-outline btn-sm">Remove</button>
+            <input type="hidden" name="kind" value="poll_delete" />
+            <input type="hidden" name="id" value="{{ pr.id }}" />
+            <button type="submit" class="btn btn-outline btn-sm">Delete</button>
           </form>
         </div>
         {% endfor %}
       </div>
       {% endif %}
+
+      <h3 class="font-display" style="margin:22px 0 10px;font-size:17px;">Reset Member Password</h3>
+      <form method="post" action="{{ url_for('member.manage') }}" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" name="kind" value="member_reset_pw" />
+        <input class="input" style="flex:1;min-width:180px;" type="text" name="phone" placeholder="10-digit mobile number" required />
+        <button type="submit" class="btn btn-outline">Reset Login</button>
+      </form>
     </div>
 
     <div class="card card-elevated">
@@ -210,7 +333,7 @@
     </div>
 
     <div class="card card-elevated">
-      <h2 class="font-display" style="margin:0 0 10px;font-size:19px;">HIGH FIVE Finishers &amp; Feedback</h2>
+      <h2 class="font-display" style="margin:0 0 10px;font-size:19px;">5-Task Finishers &amp; Feedback</h2>
       <h3 style="margin:0 0 8px;font-size:14px;color:var(--plum);">Finishers (5/5 Completed)</h3>
       {% if finishers %}
       <ul style="margin:0 0 16px;padding-left:18px;font-size:13.5px;">

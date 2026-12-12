@@ -1,32 +1,56 @@
 {% extends "base.html" %}
-{% block title %}Schedule &amp; Dress Codes — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block title %}Itinerary &amp; Schedule — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
 {% block content %}
 <main class="app-main">
   <div class="page-head">
     <div>
-      <h1>Live Schedule &amp; Dress Codes</h1>
-      <p>Every session, attire theme, and Google Maps pin for Jaisalmer.</p>
+      <h1>Conference Itinerary &amp; Dress Codes</h1>
+      <p>Timings, meetings, attire guide, venue map pins &amp; 1-tap phone calendar alerts.</p>
     </div>
-    <span class="badge badge-plum">{{ cfg.event_dates or 'Jaisalmer Conference' }}</span>
+    <a class="btn btn-gold btn-sm" href="{{ url_for('member.alerts') }}">&#128276; Turn On Phone Alerts</a>
   </div>
+
+  {% if categories %}
+  <nav class="filter-pills" aria-label="Filter itinerary">
+    <a class="filter-pill {% if not active_cat %}active{% endif %}" href="{{ url_for('member.schedule') }}">All Events</a>
+    {% for cat in categories %}
+    <a class="filter-pill {% if active_cat|lower == cat|lower %}active{% endif %}" href="{{ url_for('member.schedule', cat=cat) }}">{{ cat }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
 
   {% if days %}
     {% for day_label, rows in days.items() %}
     <section class="day-block">
       <div class="day-heading">
         <span class="day-pill">{{ day_label }}</span>
-        <span class="muted" style="font-size:13px;">{{ rows|length }} session{{ '' if rows|length == 1 else 's' }}</span>
+        <span class="muted" style="font-size:13px;">{{ rows|length }} item{{ '' if rows|length == 1 else 's' }}</span>
       </div>
 
       {% for s in rows %}
       <article class="schedule-item">
         <div style="flex:1;min-width:240px;">
-          <div class="schedule-time">{{ s.time_range }}</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+            <span class="schedule-time">{{ s.time_range }}</span>
+            {% if s.start_display %}
+            <span class="muted" style="font-size:12px;">({{ s.start_display }})</span>
+            {% endif %}
+            {% if s.status_label %}
+            <span class="badge {{ 'status-now' if s.status_tag == 'now' else ('status-soon' if s.status_tag == 'soon' else 'badge-neutral') }}">{{ s.status_label }}</span>
+            {% endif %}
+            {% if s.category %}
+            <span class="badge badge-plum">{{ s.category }}</span>
+            {% endif %}
+          </div>
+
           <h2 class="schedule-title">{{ s.title }}</h2>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;">
             <span class="badge badge-neutral">&#128205; {{ s.venue }}</span>
             {% if s.dress_code %}
-            <span class="badge badge-gold">&#128084; {{ s.dress_code }}</span>
+            <span class="badge badge-gold">&#128084; Wear: {{ s.dress_code }}</span>
+            {% endif %}
+            {% if s.start_at and s.notify_before_min is not none and s.notify_before_min >= 0 %}
+            <span class="badge badge-emerald">&#128276; Phone Alert {{ s.notify_before_min ~ 'm before' if s.notify_before_min > 0 else 'at start' }}</span>
             {% endif %}
           </div>
           {% if s.description %}
@@ -34,21 +58,22 @@
           {% endif %}
         </div>
 
-        {% if s.map_url %}
-        <div style="display:flex;align-items:center;">
-          <a class="btn btn-outline btn-sm" href="{{ s.map_url }}" target="_blank" rel="noopener">Open Maps Pin &#8599;</a>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          {% if s.map_url %}
+          <a class="btn btn-primary btn-sm" href="{{ s.map_url }}" target="_blank" rel="noopener">Open Maps Pin &#8599;</a>
+          {% endif %}
+          <a class="btn btn-outline btn-sm" href="{{ url_for('member.schedule_ics', sid=s.id) }}">+ Phone Calendar</a>
         </div>
-        {% endif %}
       </article>
       {% endfor %}
     </section>
     {% endfor %}
   {% else %}
-    <div class="card"><p class="muted" style="margin:0;">Schedule updates are being published soon.</p></div>
+    <div class="card"><p class="muted" style="margin:0;">No itinerary items match this filter yet.</p></div>
   {% endif %}
 
   <section class="card" style="margin-top:20px;background:var(--surface-soft);">
-    <h3 class="font-display" style="margin:0 0 8px;font-size:18px;">Jaisalmer Local Tips &amp; Hospitality Helpline</h3>
+    <h3 class="font-display" style="margin:0 0 8px;font-size:18px;">Jaisalmer Local Tips &amp; Helpline</h3>
     <p style="margin:0 0 10px;color:var(--ink-2);font-size:14px;line-height:1.55;">{{ cfg.jaisalmer_tips }}</p>
     <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:13.5px;">
       <span><strong>Desk:</strong> {{ cfg.helpline_name or 'Parthiv / Registration Desk' }}</span>

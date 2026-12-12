@@ -194,6 +194,11 @@ def _create_schema(con: Any, postgres: bool) -> None:
             dress_code TEXT,
             description TEXT,
             map_url TEXT,
+            category TEXT NOT NULL DEFAULT 'Conference',
+            start_at TEXT,
+            notify_before_min INTEGER NOT NULL DEFAULT 15,
+            pre_notified_at TEXT,
+            live_notified_at TEXT,
             sort_order INTEGER NOT NULL DEFAULT 0
         )
         """,
@@ -325,9 +330,57 @@ def _create_schema(con: Any, postgres: bool) -> None:
             created_at TEXT NOT NULL
         )
         """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_notifications (
+            id {id_col},
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Conference',
+            link_url TEXT NOT NULL DEFAULT '/schedule',
+            schedule_id INTEGER,
+            scheduled_for TEXT,
+            status TEXT NOT NULL DEFAULT 'scheduled',
+            sent_at TEXT,
+            push_sent_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS mc_push_subscriptions (
+            id {id_col},
+            phone_digits TEXT,
+            endpoint TEXT UNIQUE NOT NULL,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            device_label TEXT,
+            created_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL
+        )
+        """,
     ]
     for s in stmts:
         con.execute(s)
+
+    # Idempotent migrations for existing SQLite / Neon Postgres mc_schedule tables
+    _ensure_column(con, postgres, "mc_schedule", "category", "TEXT NOT NULL DEFAULT 'Conference'")
+    _ensure_column(con, postgres, "mc_schedule", "start_at", "TEXT")
+    _ensure_column(con, postgres, "mc_schedule", "notify_before_min", "INTEGER NOT NULL DEFAULT 15")
+    _ensure_column(con, postgres, "mc_schedule", "pre_notified_at", "TEXT")
+    _ensure_column(con, postgres, "mc_schedule", "live_notified_at", "TEXT")
+
+
+def _ensure_column(con: Any, postgres: bool, table: str, col: str, ddl_type: str) -> None:
+    if postgres:
+        row = con.execute(
+            "SELECT 1 AS ok FROM information_schema.columns WHERE table_name = ? AND column_name = ?",
+            (table, col),
+        ).fetchone()
+        if not row:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {ddl_type}")
+    else:
+        cols = {r["name"] for r in con.execute(f"PRAGMA table_info({table})").fetchall()}
+        if col not in cols:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl_type}")
 
 
 def _seed_defaults(con: Any) -> None:
@@ -364,17 +417,18 @@ def _seed_defaults(con: Any) -> None:
 
     if con.execute("SELECT COUNT(*) AS n FROM mc_schedule").fetchone()["n"] == 0:
         seed_sched = [
-            ("Day 1", "12:30 PM – 02:30 PM", "Warm Jaisalmer Welcome & Lunch", "Main Courtyard & Dining", "Travel Casual / Comfort", "Pick up your welcome kit & enjoy dedicated Regular and Jain lunch counters.", "", 1),
-            ("Day 1", "05:00 PM – 07:30 PM", "Golden Hour Dunes Sundowner & Folk Show", "Desert Dunes Arena", "Desert White & Gold", "Sunset Manganiyar & Kalbeliya folk performances followed by Golden Hour photos.", "", 2),
-            ("Day 1", "08:30 PM – 11:30 PM", "Starlight Bonfire, Acoustic Jam & Gala Dinner", "Heritage Lawn", "Warm Festive / Shawl", "Music under the stars, Zone fellowship & High-Five Challenge kick-off.", "", 3),
-            ("Day 2", "09:30 AM – 01:00 PM", "High-Five Keynotes, Live Polls & Sponsor Showcase", "Grand Ballroom", "Smart Club Casual", "Interactive stage talks, live audience polls & Sponsor booth giveaways.", "", 4),
-            ("Day 2", "01:00 PM – 03:30 PM", "Awards, Lucky Draw & Alumni Finale", "Grand Ballroom", "Royal Heritage", "High-Five Challenge prize draw, Zone champion shoutout & group finale photo.", "", 5),
+            ("Day 1", "12:30 PM – 02:30 PM", "Check-In, Welcome Kit & Lunch", "Main Courtyard & Dining", "Travel Casual / Comfort", "Collect your welcome kit, verify your badge & enjoy Regular / Jain lunch counters.", "", "Travel", "", 15, 1),
+            ("Day 1", "03:30 PM – 04:45 PM", "Conference Opening & BoD Presidents Meet", "Heritage Hall", "Smart Club Casual", "Important conference briefing, club introductions & zone grouping.", "", "Meeting", "", 15, 2),
+            ("Day 1", "05:00 PM – 07:30 PM", "Golden Hour Dunes Sundowner & Folk Show", "Desert Dunes Arena", "Desert White & Gold", "Sunset Manganiyar & Kalbeliya folk performances followed by Golden Hour photos.", "", "Gala", "", 15, 3),
+            ("Day 1", "08:30 PM – 11:30 PM", "Starlight Bonfire, Acoustic Jam & Gala Dinner", "Heritage Lawn", "Warm Festive / Shawl", "Music under the stars, Zone fellowship & High-Five Challenge kick-off.", "", "Gala", "", 15, 4),
+            ("Day 2", "09:30 AM – 01:00 PM", "Main Conference Session, Keynotes & Live Polls", "Grand Ballroom", "Smart Club Casual", "Interactive keynote talks, audience voting on Stage & Sponsor booth showcase.", "", "Conference", "", 15, 5),
+            ("Day 2", "01:00 PM – 03:30 PM", "Awards, Lucky Draw & Alumni Finale", "Grand Ballroom", "Royal Heritage", "High-Five Challenge prize draw, Zone champion shoutout & finale group photo.", "", "Conference", "", 15, 6),
         ]
         for row in seed_sched:
             con.execute(
                 """
-                INSERT INTO mc_schedule(day_label, time_range, title, venue, dress_code, description, map_url, sort_order)
-                VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO mc_schedule(day_label, time_range, title, venue, dress_code, description, map_url, category, start_at, notify_before_min, sort_order)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 row,
             )

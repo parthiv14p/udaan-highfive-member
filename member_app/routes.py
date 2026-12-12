@@ -7,6 +7,7 @@ import json
 import os
 import secrets
 import time
+import sys
 from datetime import datetime
 from typing import Any
 
@@ -27,6 +28,18 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .config import normalize_phone_last10
 from .db import db_conn, get_all_cfg, get_cfg, set_cfg
+from .notifications import (
+    build_schedule_ics,
+    dispatch_push_to_all,
+    dispatch_push_to_phone,
+    enrich_schedule_row,
+    format_ist_short,
+    get_or_create_vapid_keys,
+    iso_ist,
+    run_notification_tick,
+    schedule_notification,
+    send_immediate_notification,
+)
 from .services import (
     format_food_label,
     format_zone_label,
@@ -42,6 +55,7 @@ bp = Blueprint("member", __name__)
 
 _RATE_LOCK = __import__("threading").Lock()
 _FAIL_MAP: dict[str, list[float]] = {}
+_LAST_POLL_TICK_AT = 0.0
 
 
 ADMIN_ACCOUNT_KEY = "__admin__"
@@ -151,11 +165,27 @@ def _current_member() -> dict[str, Any] | None:
 
 @bp.app_context_processor
 def _inject_member_globals():
+    m = _current_member()
+    alerts_count = 0
+    latest_alert_id = 0
+    push_subscribed_mine = False
+    if m:
+        with db_conn() as con:
+            row_a = con.execute("SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS mx FROM mc_notifications WHERE status = 'sent'").fetchone()
+            alerts_count = int(row_a["n"] or 0)
+            latest_alert_id = int(row_a["mx"] or 0)
+            push_subscribed_mine = bool(
+                con.execute("SELECT 1 FROM mc_push_subscriptions WHERE phone_digits = ? LIMIT 1", (m["phone_digits"],)).fetchone()
+            )
     return {
         "csrf": _csrf_token(),
         "cfg": get_all_cfg(),
-        "member": _current_member(),
+        "member": m,
         "is_organizer": bool(session.get("is_organizer")),
+        "alerts_count": alerts_count,
+        "latest_alert_id": latest_alert_id,
+        "push_subscribed_mine": push_subscribed_mine,
+        "format_ist_short": format_ist_short,
     }
 
 
@@ -408,7 +438,7 @@ def home():
     m = _current_member()
     assert m is not None
     with db_conn() as con:
-        schedule = [dict(r) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id LIMIT 3").fetchall()]
+        all_sched = [enrich_schedule_row(dict(r)) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id").fetchall()]
         challenges = con.execute("SELECT COUNT(*) AS n FROM mc_challenges").fetchone()["n"]
         done = con.execute(
             "SELECT COUNT(*) AS n FROM mc_member_progress WHERE phone_digits = ?",
@@ -416,9 +446,29 @@ def home():
         ).fetchone()["n"]
         memories_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_memories").fetchone()["n"]
         polls_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_polls WHERE is_active = 1").fetchone()["n"]
+        recent_alerts = [
+            dict(r)
+            for r in con.execute("SELECT * FROM mc_notifications WHERE status = 'sent' ORDER BY id DESC LIMIT 3").fetchall()
+        ]
+        upcoming_alerts = [
+            dict(r)
+            for r in con.execute("SELECT * FROM mc_notifications WHERE status = 'scheduled' ORDER BY scheduled_for ASC, id ASC LIMIT 3").fetchall()
+        ]
+
+    spotlight = next((s for s in all_sched if s["status_tag"] == "now"), None)
+    if not spotlight:
+        spotlight = next((s for s in all_sched if s["status_tag"] == "soon"), None)
+    if not spotlight:
+        spotlight = next((s for s in all_sched if s["status_tag"] == "upcoming"), None)
+    if not spotlight and all_sched:
+        spotlight = all_sched[0]
+
     return render_template(
         "home.html",
-        schedule=schedule,
+        schedule=all_sched[:4],
+        spotlight=spotlight,
+        recent_alerts=recent_alerts,
+        upcoming_alerts=upcoming_alerts,
         challenge_total=int(challenges or 5),
         challenge_done=int(done or 0),
         memories_cnt=int(memories_cnt or 0),
@@ -464,14 +514,169 @@ def certificate_png():
 
 
 @bp.get("/schedule")
+@bp.get("/itinerary")
 @member_required
 def schedule():
+    active_cat = request.args.get("cat", "").strip()
     with db_conn() as con:
-        rows = [dict(r) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id").fetchall()]
+        raw_rows = [dict(r) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id").fetchall()]
+    all_cats = []
+    for r in raw_rows:
+        c = str(r.get("category") or "Conference").strip() or "Conference"
+        if c not in all_cats:
+            all_cats.append(c)
+
     days: dict[str, list[dict[str, Any]]] = {}
-    for r in rows:
-        days.setdefault(r["day_label"], []).append(r)
-    return render_template("schedule.html", days=days)
+    for r in raw_rows:
+        enr = enrich_schedule_row(r)
+        if active_cat and str(enr.get("category") or "Conference").lower() != active_cat.lower():
+            continue
+        days.setdefault(enr["day_label"], []).append(enr)
+    return render_template("schedule.html", days=days, categories=all_cats, active_cat=active_cat)
+
+
+@bp.get("/schedule/<int:sid>/calendar.ics")
+@member_required
+def schedule_ics(sid: int):
+    with db_conn() as con:
+        row = con.execute("SELECT * FROM mc_schedule WHERE id = ?", (sid,)).fetchone()
+    if not row:
+        abort(404)
+    ics_bytes = build_schedule_ics(dict(row), get_cfg("event_title", "UDAAN : HIGH FIVE"))
+    return Response(
+        ics_bytes,
+        mimetype="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="udaan-session-{sid}.ics"'},
+    )
+
+
+@bp.get("/alerts")
+@member_required
+def alerts():
+    m = _current_member()
+    assert m is not None
+    with db_conn() as con:
+        sent_alerts = [
+            dict(r) for r in con.execute("SELECT * FROM mc_notifications WHERE status = 'sent' ORDER BY id DESC LIMIT 40").fetchall()
+        ]
+        scheduled_alerts = [
+            dict(r)
+            for r in con.execute(
+                "SELECT * FROM mc_notifications WHERE status = 'scheduled' ORDER BY scheduled_for ASC, id ASC"
+            ).fetchall()
+        ]
+        all_sched = [enrich_schedule_row(dict(r)) for r in con.execute("SELECT * FROM mc_schedule ORDER BY sort_order, id").fetchall()]
+        itinerary_alerts = [
+            s for s in all_sched if s.get("start_at") and int(s.get("notify_before_min") if s.get("notify_before_min") is not None else 15) >= 0 and s.get("status_tag") != "done"
+        ]
+        my_devices_cnt = int(
+            con.execute("SELECT COUNT(*) AS n FROM mc_push_subscriptions WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()["n"] or 0
+        )
+    return render_template(
+        "alerts.html",
+        sent_alerts=sent_alerts,
+        scheduled_alerts=scheduled_alerts,
+        itinerary_alerts=itinerary_alerts,
+        my_devices_cnt=my_devices_cnt,
+    )
+
+
+@bp.get("/api/push/vapid-public-key")
+@member_required
+def api_push_vapid_public_key():
+    pub_b64, _ = get_or_create_vapid_keys()
+    return jsonify({"ok": bool(pub_b64), "publicKey": pub_b64})
+
+
+@bp.post("/api/push/subscribe")
+@member_required
+def api_push_subscribe():
+    m = _current_member()
+    assert m is not None
+    body = request.get_json(silent=True) or {}
+    sub = body.get("subscription") if isinstance(body.get("subscription"), dict) else body
+    endpoint = str(sub.get("endpoint") or "").strip()
+    keys = sub.get("keys") if isinstance(sub.get("keys"), dict) else {}
+    p256dh = str(keys.get("p256dh") or "").strip()
+    auth = str(keys.get("auth") or "").strip()
+    device_label = str(body.get("device_label") or request.user_agent.string[:80] or "Phone").strip()[:80]
+    if not (endpoint.startswith("https://") and p256dh and auth):
+        return jsonify({"ok": False, "error": "Invalid Web Push subscription payload."}), 400
+    ts = iso_ist()
+    with db_conn() as con:
+        con.execute(
+            """
+            INSERT INTO mc_push_subscriptions(phone_digits, endpoint, p256dh, auth, device_label, created_at, last_seen_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(endpoint) DO UPDATE SET
+                phone_digits = excluded.phone_digits,
+                p256dh = excluded.p256dh,
+                auth = excluded.auth,
+                device_label = excluded.device_label,
+                last_seen_at = excluded.last_seen_at
+            """,
+            (m["phone_digits"], endpoint, p256dh, auth, device_label, ts, ts),
+        )
+    return jsonify({"ok": True, "message": "Phone alerts enabled for this device!"})
+
+
+@bp.post("/api/push/unsubscribe")
+@member_required
+def api_push_unsubscribe():
+    m = _current_member()
+    assert m is not None
+    body = request.get_json(silent=True) or {}
+    endpoint = str(body.get("endpoint") or "").strip()
+    with db_conn() as con:
+        if endpoint:
+            con.execute(
+                "DELETE FROM mc_push_subscriptions WHERE phone_digits = ? AND endpoint = ?",
+                (m["phone_digits"], endpoint),
+            )
+        else:
+            con.execute("DELETE FROM mc_push_subscriptions WHERE phone_digits = ?", (m["phone_digits"],))
+    return jsonify({"ok": True})
+
+
+@bp.post("/api/push/test-self")
+@member_required
+def api_push_test_self():
+    m = _current_member()
+    assert m is not None
+    sent = dispatch_push_to_phone(
+        m["phone_digits"],
+        f"{get_cfg('event_title', 'UDAAN : HIGH FIVE')} Alerts Active!",
+        "You will now get Conference & Meeting notifications right on your phone.",
+        url="/alerts",
+    )
+    if sent == 0:
+        return jsonify({"ok": False, "sent": 0, "error": "No active push subscription found on this device yet. Tap Turn On Phone Alerts first."}), 400
+    return jsonify({"ok": True, "sent": sent})
+
+
+@bp.get("/api/alerts/poll")
+@member_required
+def api_alerts_poll():
+    global _LAST_POLL_TICK_AT
+    if "unittest" not in sys.modules:
+        now_mono = time.monotonic()
+        if now_mono - _LAST_POLL_TICK_AT >= 18.0:
+            _LAST_POLL_TICK_AT = now_mono
+            try:
+                run_notification_tick()
+            except Exception:
+                pass
+    since_id = request.args.get("since_id", type=int) or 0
+    with db_conn() as con:
+        rows = [
+            dict(r)
+            for r in con.execute(
+                "SELECT id, title, body, category, link_url, sent_at FROM mc_notifications WHERE status = 'sent' AND id > ? ORDER BY id ASC LIMIT 10",
+                (since_id,),
+            ).fetchall()
+        ]
+        mx_row = con.execute("SELECT COALESCE(MAX(id), 0) AS mx FROM mc_notifications WHERE status = 'sent'").fetchone()
+    return jsonify({"ok": True, "latest_id": int(mx_row["mx"] or 0), "new_alerts": rows})
 
 
 @bp.get("/challenge")
@@ -854,9 +1059,15 @@ def manage():
                 set_cfg(k, request.form.get(k, "").strip())
             flash("Event Guide settings saved!", "success")
         elif kind == "schedule_add":
+            notify_before = request.form.get("notify_before_min", type=int)
+            if notify_before is None:
+                notify_before = 15
             with db_conn() as con:
                 con.execute(
-                    "INSERT INTO mc_schedule(day_label, time_range, title, venue, dress_code, description, map_url, sort_order) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                    """
+                    INSERT INTO mc_schedule(day_label, time_range, title, venue, dress_code, description, map_url, category, start_at, notify_before_min, sort_order)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
                     (
                         request.form.get("day_label", "Day 1").strip(),
                         request.form.get("time_range", "").strip(),
@@ -865,10 +1076,47 @@ def manage():
                         request.form.get("dress_code", "").strip(),
                         request.form.get("description", "").strip(),
                         request.form.get("map_url", "").strip(),
+                        request.form.get("category", "Conference").strip() or "Conference",
+                        request.form.get("start_at", "").strip()[:16],
+                        notify_before,
                         request.form.get("sort_order", type=int) or 10,
                     ),
                 )
-            flash("Schedule session added!", "success")
+            flash("Itinerary session added (with auto alert settings saved)!", "success")
+        elif kind == "notify_send":
+            title = request.form.get("title", "").strip()
+            body = request.form.get("body", "").strip()
+            cat = request.form.get("category", "Conference").strip() or "Conference"
+            link_url = request.form.get("link_url", "/alerts").strip() or "/alerts"
+            when = request.form.get("when", "now").strip()
+            sched_for = request.form.get("scheduled_for", "").strip()
+            if not title or not body:
+                flash("Enter both a notification title and message.", "error")
+            elif when == "schedule":
+                if not sched_for:
+                    flash("Pick a date & time for the scheduled phone notification.", "error")
+                else:
+                    schedule_notification(title, body, sched_for, category=cat, link_url=link_url)
+                    flash(f"Scheduled phone notification for {format_ist_short(sched_for)}!", "success")
+            else:
+                _, pushed = send_immediate_notification(title, body, category=cat, link_url=link_url)
+                flash(f"Notification sent! Reached {pushed} subscribed phone(s) + posted in Alerts.", "success")
+        elif kind == "notify_delete":
+            nid = request.form.get("id", type=int)
+            with db_conn() as con:
+                con.execute("DELETE FROM mc_notifications WHERE id = ?", (nid,))
+            flash("Notification entry removed.", "success")
+        elif kind == "notify_tick_now":
+            res = run_notification_tick()
+            flash(f"Checked scheduled alerts: fired {res['notifications_fired']}, pushed to {res['pushes_sent']} device(s).", "success")
+        elif kind == "notify_test_all":
+            pushed = dispatch_push_to_all(
+                f"Test Alert · {get_cfg('event_title', 'UDAAN : HIGH FIVE')}",
+                "Conference notifications are working smoothly on your phone!",
+                url="/alerts",
+                tag="udaan-admin-test",
+            )
+            flash(f"Sent test lock-screen push to {pushed} subscribed device(s).", "success")
         elif kind == "schedule_delete":
             sid = request.form.get("id", type=int)
             with db_conn() as con:
@@ -973,6 +1221,8 @@ def manage():
         qna_rows = [dict(r) for r in con.execute("SELECT * FROM mc_qna ORDER BY is_answered ASC, upvotes DESC").fetchall()]
         fb_rows = [dict(r) for r in con.execute("SELECT * FROM mc_feedback ORDER BY submitted_at DESC").fetchall()]
         accounts_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_accounts WHERE phone_digits != ?", (ADMIN_ACCOUNT_KEY,)).fetchone()["n"]
+        push_subs_cnt = int(con.execute("SELECT COUNT(*) AS n FROM mc_push_subscriptions").fetchone()["n"] or 0)
+        notif_rows = [dict(r) for r in con.execute("SELECT * FROM mc_notifications ORDER BY CASE WHEN status = 'scheduled' THEN 0 ELSE 1 END, id DESC LIMIT 40").fetchall()]
         finishers = [
             dict(r)
             for r in con.execute(
@@ -994,6 +1244,8 @@ def manage():
         poll_rows=poll_rows,
         qna_rows=qna_rows,
         fb_rows=fb_rows,
+        notif_rows=notif_rows,
+        push_subs_cnt=push_subs_cnt,
         accounts_cnt=accounts_cnt,
         finishers=finishers,
     )

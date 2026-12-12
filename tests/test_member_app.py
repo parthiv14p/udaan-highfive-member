@@ -410,6 +410,114 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertEqual(client.get("/").status_code, 200)
         self.assertIn("UDAAN-ADMIN", client.get("/").get_data(as_text=True))
 
+    def test_06_scheduled_notifications_webpush_and_ics(self):
+        from datetime import datetime
+        from member_app.notifications import IST_TZ, run_notification_tick
+
+        client = self.app.test_client()
+        r_ml = client.get("/manage/login")
+        csrf = self._get_csrf(r_ml.get_data(as_text=True))
+        r_m = client.post("/manage/login", data={"_csrf": csrf, "password": "StudioPass@123"}, follow_redirects=True)
+        csrf = self._get_csrf(r_m.get_data(as_text=True))
+
+        # 1. VAPID Public Key + Phone Web Push Subscription
+        vk = client.get("/api/push/vapid-public-key")
+        self.assertEqual(vk.status_code, 200)
+        vk_json = vk.get_json()
+        self.assertTrue(vk_json["ok"])
+        self.assertEqual(len(vk_json["publicKey"]), 87)
+
+        sub_resp = client.post(
+            "/api/push/subscribe",
+            json={
+                "_csrf": csrf,
+                "device_label": "iPhone PWA",
+                "subscription": {
+                    "endpoint": "https://web.push.apple.com/QTestEndpoint123",
+                    "keys": {"p256dh": "BTestKey123", "auth": "ATestAuth123"},
+                },
+            },
+        )
+        self.assertEqual(sub_resp.status_code, 200)
+        self.assertTrue(sub_resp.get_json()["ok"])
+
+        # 2. Add Itinerary Meeting with start_at & verify /itinerary + calendar .ics
+        client.post(
+            "/manage",
+            data={
+                "_csrf": csrf,
+                "kind": "schedule_add",
+                "day_label": "Day 2",
+                "time_range": "03:00 PM - 04:00 PM",
+                "category": "Meeting",
+                "start_at": "2026-12-20T15:00",
+                "notify_before_min": "15",
+                "title": "Presidential Strategy Meet",
+                "venue": "Diwan Hall",
+                "dress_code": "Club Blazer",
+                "description": "Important district planning meeting.",
+            },
+            follow_redirects=True,
+        )
+        itin_resp = client.get("/itinerary?cat=Meeting")
+        self.assertEqual(itin_resp.status_code, 200)
+        itin_html = itin_resp.get_data(as_text=True)
+        self.assertIn("Presidential Strategy Meet", itin_html)
+        ics_match = re.search(r'href="(/schedule/\d+/calendar\.ics)"', itin_html)
+        self.assertIsNotNone(ics_match)
+        ics_dl = client.get(ics_match.group(1))
+        self.assertEqual(ics_dl.status_code, 200)
+        ics_text = ics_dl.get_data(as_text=True)
+        self.assertIn("BEGIN:VCALENDAR", ics_text)
+        self.assertIn("TRIGGER:-PT15M", ics_text)
+
+        # 3. Schedule a custom notification & dispatch notifications via mocked pywebpush
+        client.post(
+            "/manage",
+            data={
+                "_csrf": csrf,
+                "kind": "notify_send",
+                "when": "schedule",
+                "scheduled_for": "2026-12-20T18:30",
+                "category": "Gala",
+                "link_url": "/schedule",
+                "title": "Desert Buses Boarding Soon",
+                "body": "Buses depart Courtyard Gate 2 at 6:45 PM sharp.",
+            },
+            follow_redirects=True,
+        )
+        alerts_html = client.get("/alerts").get_data(as_text=True)
+        self.assertIn("Desert Buses Boarding Soon", alerts_html)
+        self.assertIn("Presidential Strategy Meet", alerts_html)
+
+        with patch("pywebpush.webpush") as mock_push:
+            # 12 minutes before meeting -> triggers pre-session notification once
+            r1 = run_notification_tick(datetime(2026, 12, 20, 14, 48, tzinfo=IST_TZ))
+            self.assertEqual(r1["notifications_fired"], 1)
+            self.assertEqual(r1["pushes_sent"], 1)
+            self.assertEqual(mock_push.call_count, 1)
+
+            # Re-running 1 min later does NOT duplicate
+            r_dup = run_notification_tick(datetime(2026, 12, 20, 14, 49, tzinfo=IST_TZ))
+            self.assertEqual(r_dup["notifications_fired"], 0)
+
+            # At exact start time -> fires Starting Now
+            r2 = run_notification_tick(datetime(2026, 12, 20, 15, 2, tzinfo=IST_TZ))
+            self.assertEqual(r2["notifications_fired"], 1)
+
+            # At 18:31 IST -> fires scheduled Gala bus notification
+            r3 = run_notification_tick(datetime(2026, 12, 20, 18, 31, tzinfo=IST_TZ))
+            self.assertEqual(r3["notifications_fired"], 1)
+            self.assertEqual(mock_push.call_count, 3)
+
+        # 4. In-app polling returns newly dispatched alerts cleanly
+        poll_resp = client.get("/api/alerts/poll?since_id=0")
+        self.assertEqual(poll_resp.status_code, 200)
+        poll_json = poll_resp.get_json()
+        self.assertGreaterEqual(len(poll_json["new_alerts"]), 3)
+        titles = [a["title"] for a in poll_json["new_alerts"]]
+        self.assertIn("Desert Buses Boarding Soon", titles)
+
 
 if __name__ == "__main__":
     unittest.main()

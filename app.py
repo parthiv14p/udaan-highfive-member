@@ -6,6 +6,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from member_app.config import MAX_UPLOAD_BYTES, STATIC_DIR, TEMPLATES_DIR, load_or_create_secret_key
 from member_app.db import init_db
+from member_app.notifications import start_notification_scheduler
 from member_app.routes import bp
 
 
@@ -22,6 +23,7 @@ def create_app() -> Flask:
     application.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     application.wsgi_app = ProxyFix(application.wsgi_app, x_for=1, x_proto=1, x_host=1)
     application.register_blueprint(bp)
+    start_notification_scheduler()
     return application
 
 

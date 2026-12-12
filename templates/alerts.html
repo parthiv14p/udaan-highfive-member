@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Phone Alerts &amp; Schedule Reminders — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block content %}
+<main class="app-main">
+  <div class="page-head">
+    <div>
+      <h1>Conference &amp; Meeting Alerts</h1>
+      <p>Turn on notifications once so your phone rings before every session, meeting &amp; gala.</p>
+    </div>
+    <span class="badge badge-plum">{{ my_devices_cnt }} Subscribed Device{{ '' if my_devices_cnt == 1 else 's' }}</span>
+  </div>
+
+  <section id="push-setup-card" class="card card-elevated" style="margin-bottom:20px;border:1.5px solid var(--gold);">
+    <div id="ios-install-steps" style="display:none;">
+      <span class="badge badge-gold" style="margin-bottom:8px;">iPhone 2-Step Notification Setup</span>
+      <h2 class="font-display" style="margin:0 0 6px;font-size:20px;">Add to Home Screen First for iPhone Lock-Screen Alerts</h2>
+      <p style="margin:0 0 12px;color:var(--ink-2);font-size:14px;line-height:1.55;">
+        Apple iOS delivers conference push notifications only after you save the app to your Home Screen:
+      </p>
+      <ol style="margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.65;color:var(--ink);">
+        <li>Tap the <strong>Share</strong> icon (<code>&#9633;&#8593;</code>) at the bottom of Safari.</li>
+        <li>Scroll slightly and tap <strong>Add to Home Screen</strong> &rarr; <strong>Add</strong>.</li>
+        <li>Open the <strong>UDAAN</strong> icon from your Home Screen and tap <strong>Turn On Phone Notifications</strong>.</li>
+      </ol>
+      <div class="muted" style="font-size:12.5px;">While kept open in Safari, this page also pops live in-app alert banners automatically.</div>
+    </div>
+
+    <div id="push-enable-wrap">
+      <span class="badge badge-emerald" style="margin-bottom:8px;">Phone Lock-Screen Alerts</span>
+      <h2 class="font-display" style="margin:0 0 6px;font-size:20px;">Get Notified Automatically on Your Phone</h2>
+      <p id="push-status-msg" style="margin:0 0 14px;color:var(--ink-2);font-size:14px;line-height:1.5;">
+        Tap the button below and press <strong>Allow</strong> when your phone asks — you will receive automatic meeting reminders, bus departures, and urgent updates.
+      </p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button id="btn-enable-push" type="button" class="btn btn-primary" onclick="udaanEnablePhoneAlerts()">
+          &#128276; Turn On Phone Notifications
+        </button>
+        <button id="btn-test-self-push" type="button" class="btn btn-outline" style="{{ 'display:inline-flex;' if push_subscribed_mine else 'display:none;' }}" onclick="udaanSendSelfTestPush()">
+          Send Test Notification to My Phone
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid-2" style="align-items:start;">
+    <section class="card card-elevated">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
+        <h2 class="font-display" style="margin:0;font-size:19px;">Sent &amp; Live Announcements</h2>
+        <span class="badge badge-neutral">{{ sent_alerts|length }}</span>
+      </div>
+      {% if sent_alerts %}
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          {% for al in sent_alerts %}
+          <div style="padding:12px 14px;border-radius:12px;background:var(--surface-soft);border:1px solid var(--line);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <span class="badge badge-plum">{{ al.category or 'Conference' }}</span>
+              <span class="muted" style="font-size:12px;">{{ format_ist_short(al.sent_at or al.created_at) }}</span>
+            </div>
+            <strong style="font-size:15px;">{{ al.title }}</strong>
+            <p style="margin:4px 0 0;font-size:13.5px;color:var(--ink-2);line-height:1.45;">{{ al.body }}</p>
+            {% if al.link_url and al.link_url != '/alerts' %}
+            <div style="margin-top:8px;">
+              <a class="btn btn-outline btn-sm" href="{{ al.link_url }}">View Details &rarr;</a>
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted" style="margin:0;">No announcements sent yet. Official conference updates will appear here right away.</p>
+      {% endif %}
+    </section>
+
+    <section class="card card-elevated">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
+        <h2 class="font-display" style="margin:0;font-size:19px;">Scheduled Upcoming Phone Alerts</h2>
+        <span class="badge badge-gold">{{ (scheduled_alerts|length) + (itinerary_alerts|length) }}</span>
+      </div>
+
+      {% if scheduled_alerts or itinerary_alerts %}
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          {% for sa in scheduled_alerts %}
+          <div style="padding:12px 14px;border-radius:12px;background:var(--gold-soft);border:1px solid #fde68a;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <span class="badge badge-gold">{{ sa.category or 'Scheduled' }}</span>
+              <span class="mono" style="font-size:12px;font-weight:700;">{{ format_ist_short(sa.scheduled_for) }}</span>
+            </div>
+            <strong style="font-size:14.5px;">{{ sa.title }}</strong>
+            <div style="font-size:13px;color:var(--ink-2);margin-top:3px;">{{ sa.body }}</div>
+          </div>
+          {% endfor %}
+
+          {% for it in itinerary_alerts %}
+          <div style="padding:12px 14px;border-radius:12px;background:var(--surface-soft);border:1px solid var(--line);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <span class="badge badge-emerald">Auto Itinerary Reminder</span>
+              <span class="mono" style="font-size:12px;font-weight:700;">{{ it.start_display }}</span>
+            </div>
+            <strong style="font-size:14.5px;">{{ it.title }}</strong>
+            <div class="muted" style="font-size:12.5px;margin-top:3px;">
+              Sends alert {{ it.notify_before_min ~ ' min before' if it.notify_before_min > 0 else 'at start time' }} &middot; {{ it.venue }}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted" style="margin:0;">As soon as the Host sets session dates/times or schedules reminders in Studio, they will appear here and ring on phones automatically.</p>
+      {% endif %}
+    </section>
+  </div>
+</main>
+{% endblock %}

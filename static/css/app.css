@@ -152,14 +152,14 @@ textarea {
 .desktop-nav {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
+  gap: 2px;
+  flex-wrap: nowrap;
 }
 
 .nav-pill {
-  padding: 8px 13px;
+  padding: 6px 10px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ink-2);
   transition: background 0.16s ease, color 0.16s ease;
@@ -1036,5 +1036,120 @@ textarea {
   }
   .brand-sub {
     display: none;
+  }
+}
+
+
+/* ── Intuitive Spotlight, Push Banner & Itinerary Enhancements ── */
+.alert-nudge-banner {
+  background: linear-gradient(135deg, #fff8eb 0%, #fde8f2 100%);
+  border: 1.5px solid #f5b942;
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.spotlight-card {
+  background: var(--surface);
+  border: 1.5px solid var(--magenta);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 18px;
+}
+
+.guide-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.guide-step {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.guide-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--plum), var(--magenta));
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.filter-pill {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.filter-pill.active {
+  background: linear-gradient(135deg, var(--plum), var(--magenta));
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.status-now {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.status-soon {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.bell-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--magenta);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  margin-left: 4px;
+}
+
+.nav-pill.active .bell-count {
+  background: #ffffff;
+  color: var(--plum);
+}
+
+@media (max-width: 780px) {
+  .guide-strip {
+    grid-template-columns: 1fr;
   }
 }
