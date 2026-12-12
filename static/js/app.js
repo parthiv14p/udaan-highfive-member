@@ -223,6 +223,76 @@
     }, 18000);
   }
 
+  function pulseHaptic(el) {
+    if (navigator.vibrate) {
+      try { navigator.vibrate(10); } catch (_) {}
+    }
+    if (el) {
+      el.classList.remove("pop-bump");
+      void el.offsetWidth;
+      el.classList.add("pop-bump");
+    }
+  }
+
+  function setupMoreSwipeGesture() {
+    var sheet = document.getElementById("more-sheet");
+    if (!sheet) return;
+    var startY = 0;
+    var curY = 0;
+    var dragging = false;
+
+    sheet.addEventListener("touchstart", function (e) {
+      if (!e.touches || !e.touches[0]) return;
+      startY = e.touches[0].clientY;
+      curY = 0;
+      dragging = true;
+      sheet.style.transition = "none";
+    }, { passive: true });
+
+    sheet.addEventListener("touchmove", function (e) {
+      if (!dragging || !e.touches || !e.touches[0]) return;
+      var dy = e.touches[0].clientY - startY;
+      if (dy > 0) {
+        curY = dy;
+        sheet.style.transform = "translateY(" + Math.min(dy, 360) + "px)";
+      }
+    }, { passive: true });
+
+    sheet.addEventListener("touchend", function () {
+      if (!dragging) return;
+      dragging = false;
+      sheet.style.transition = "";
+      sheet.style.transform = "";
+      if (curY > 75) {
+        window.udaanToggleMore(false);
+      }
+    });
+  }
+
+  function setupNavProgressBar() {
+    var bar = document.getElementById("nav-progress");
+    if (!bar) return;
+    window.addEventListener("pageshow", function () {
+      bar.classList.remove("active");
+    });
+    document.addEventListener("click", function (e) {
+      var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!a) return;
+      var href = a.getAttribute("href") || "";
+      if (
+        !href ||
+        href.startsWith("#") ||
+        href.startsWith("tel:") ||
+        a.target === "_blank" ||
+        a.hasAttribute("download") ||
+        href.indexOf(".ics") !== -1
+      ) {
+        return;
+      }
+      bar.classList.add("active");
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     document.querySelectorAll(".toast[data-auto-dismiss='1']").forEach(function (el) {
       setTimeout(function () {
@@ -240,7 +310,274 @@
 
     updatePushUiStatus();
     startInAppAlertPoll();
+    setupMoreSwipeGesture();
+    setupNavProgressBar();
   });
+
+  window.udaanOpenLightbox = function (src, caption) {
+    var lb = document.getElementById("photo-lightbox");
+    var img = document.getElementById("photo-lightbox-img");
+    var cap = document.getElementById("photo-lightbox-caption");
+    if (!lb || !img || !src) return;
+    img.src = src;
+    if (cap) cap.textContent = caption || "";
+    lb.classList.add("open");
+  };
+
+  window.udaanCloseLightbox = function () {
+    var lb = document.getElementById("photo-lightbox");
+    if (lb) lb.classList.remove("open");
+  };
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      window.udaanCloseLightbox();
+      window.udaanToggleMore(false);
+    }
+  });
+
+  // Smooth Instant Challenge Toggle (No Page Reload)
+  window.udaanToggleChallenge = async function (event, formEl) {
+    if (event) event.preventDefault();
+    var csrf = document.body.getAttribute("data-csrf") || "";
+    var row = formEl.closest(".challenge-row");
+    var btn = formEl.querySelector("button[type='submit']");
+    var taskKey = (formEl.querySelector("input[name='task_key']") || {}).value || "";
+    var noteInput = formEl.querySelector("input[name='note']");
+    var note = noteInput ? noteInput.value : "";
+
+    if (btn) btn.disabled = true;
+    try {
+      var resp = await fetch(formEl.action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          "X-Requested-With": "XMLHttpRequest",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ _csrf: csrf, task_key: taskKey, note: note }),
+      });
+      var data = await resp.json();
+      if (!data.ok) throw new Error("Toggle failed");
+
+      var done = data.state === "done";
+      if (row) {
+        row.classList.toggle("done", done);
+        var badge = row.querySelector("[data-ch-badge]");
+        if (badge) {
+          badge.className = "badge " + (done ? "badge-emerald" : "badge-neutral");
+          badge.textContent = done ? "Completed" : badge.getAttribute("data-orig-label") || "Task";
+        }
+        var timeEl = row.querySelector("[data-ch-time]");
+        if (timeEl) timeEl.textContent = done && data.completed_at ? "Done " + data.completed_at : "";
+        var noteEl = row.querySelector("[data-ch-note]");
+        if (noteEl) {
+          noteEl.textContent = done && data.note ? "Note: " + data.note : "";
+          noteEl.style.display = done && data.note ? "block" : "none";
+        }
+      }
+      if (noteInput) noteInput.style.display = done ? "none" : "block";
+      if (btn) {
+        btn.className = "btn btn-sm " + (done ? "btn-outline" : "btn-primary");
+        btn.textContent = done ? "Undo" : "Mark Complete";
+        pulseHaptic(btn);
+      }
+
+      var cntEl = document.getElementById("challenge-done-count");
+      if (cntEl) cntEl.textContent = data.done_cnt + " of " + data.total_cnt + " Completed";
+      var pctEl = document.getElementById("challenge-pct-badge");
+      if (pctEl) {
+        pctEl.className = "badge " + (data.done_cnt >= data.total_cnt ? "badge-emerald" : "badge-plum");
+        pctEl.textContent = data.pct + "% Complete";
+      }
+      var fillEl = document.getElementById("challenge-progress-fill");
+      if (fillEl) fillEl.style.width = data.pct + "%";
+      var leftEl = document.getElementById("challenge-left-text");
+      if (leftEl) {
+        var left = data.total_cnt - data.done_cnt;
+        leftEl.textContent = left <= 0 ? "HIGH FIVE Finisher unlocked! Show your Certificate screen at the Souvenir Booth." : left + " task" + (left === 1 ? "" : "s") + " left to unlock your Finisher badge.";
+      }
+    } catch (_) {
+      formEl.submit();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return false;
+  };
+
+  // Smooth Live Stage Poll Vote (No Page Reload)
+  window.udaanVotePoll = async function (event, btnEl) {
+    if (event) event.preventDefault();
+    var formEl = btnEl.closest("form");
+    var card = btnEl.closest("[data-poll-card]");
+    var csrf = document.body.getAttribute("data-csrf") || "";
+    var optIdx = Number(btnEl.value);
+
+    btnEl.disabled = true;
+    try {
+      var resp = await fetch(formEl.action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          "X-Requested-With": "XMLHttpRequest",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ _csrf: csrf, option_idx: optIdx }),
+      });
+      var data = await resp.json();
+      if (!data.ok) throw new Error("Vote failed");
+
+      if (card) {
+        var totalEl = card.querySelector("[data-poll-total]");
+        if (totalEl) totalEl.textContent = data.total_votes + " vote" + (data.total_votes === 1 ? "" : "s");
+        data.options.forEach(function (opt) {
+          var ob = card.querySelector('.poll-option[value="' + opt.idx + '"]');
+          if (!ob) return;
+          var chosen = Number(data.my_choice) === Number(opt.idx);
+          ob.classList.toggle("voted", chosen);
+          var bar = ob.querySelector(".poll-bar");
+          if (bar) bar.style.width = opt.pct + "%";
+          var lblSpan = ob.querySelector("[data-opt-label]");
+          if (lblSpan) lblSpan.textContent = (chosen ? "✓ " : "") + opt.label;
+          var statSpan = ob.querySelector("[data-opt-stat]");
+          if (statSpan) statSpan.textContent = opt.pct + "% (" + opt.votes + ")";
+        });
+        pulseHaptic(btnEl);
+      }
+    } catch (_) {
+      formEl.submit();
+    } finally {
+      btnEl.disabled = false;
+    }
+    return false;
+  };
+
+  // Smooth Stage Q&A Post & Upvote (No Page Reload)
+  window.udaanAskQna = async function (event, formEl) {
+    if (event) event.preventDefault();
+    var csrf = document.body.getAttribute("data-csrf") || "";
+    var ta = formEl.querySelector("textarea[name='question']");
+    var btn = formEl.querySelector("button[type='submit']");
+    var q = ta ? ta.value.trim() : "";
+    if (!q) return false;
+
+    if (btn) btn.disabled = true;
+    try {
+      var resp = await fetch(formEl.action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          "X-Requested-With": "XMLHttpRequest",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ _csrf: csrf, question: q }),
+      });
+      var data = await resp.json();
+      if (!data.ok || !data.item) throw new Error("Post failed");
+      if (ta) ta.value = "";
+      var list = document.getElementById("qna-queue-list");
+      var emptyMsg = document.getElementById("qna-empty-card");
+      if (emptyMsg) emptyMsg.remove();
+      if (list) {
+        var it = data.item;
+        var card = document.createElement("div");
+        card.className = "card";
+        card.style.padding = "15px 17px";
+        card.innerHTML =
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">' +
+          '<div style="flex:1;">' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">' +
+          '<strong style="font-size:13.5px;">' + escapeHtml(it.author_name) + "</strong>" +
+          (it.author_zone ? '<span class="badge badge-neutral">' + escapeHtml(it.author_zone) + "</span>" : "") +
+          "</div>" +
+          '<p style="margin:0;font-size:14.5px;line-height:1.48;color:var(--ink);">' + escapeHtml(it.question) + "</p>" +
+          "</div>" +
+          '<form method="post" action="/qna/' + it.id + '/upvote" onsubmit="return udaanUpvoteQna(event, this)">' +
+          '<input type="hidden" name="_csrf" value="' + escapeHtml(csrf) + '" />' +
+          '<button type="submit" class="btn btn-sm btn-primary">&#9650; ' + it.upvotes + "</button>" +
+          "</form></div>";
+        list.prepend(card);
+        pulseHaptic(card);
+      }
+      showLiveToast("Posted to Stage Wall!", "", "");
+    } catch (_) {
+      formEl.submit();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return false;
+  };
+
+  window.udaanUpvoteQna = async function (event, formEl) {
+    if (event) event.preventDefault();
+    var csrf = document.body.getAttribute("data-csrf") || "";
+    var btn = formEl.querySelector("button[type='submit']");
+    if (btn) btn.disabled = true;
+    try {
+      var resp = await fetch(formEl.action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          "X-Requested-With": "XMLHttpRequest",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ _csrf: csrf }),
+      });
+      var data = await resp.json();
+      if (!data.ok) throw new Error("Upvote failed");
+      if (btn) {
+        btn.className = "btn btn-sm " + (data.i_upvoted ? "btn-primary" : "btn-outline");
+        btn.textContent = "▲ " + data.upvotes;
+        pulseHaptic(btn);
+      }
+    } catch (_) {
+      formEl.submit();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return false;
+  };
+
+  // Smooth Instant Memory Wall Like (No Scroll Jump)
+  window.udaanLikeMemory = async function (event, formEl) {
+    if (event) event.preventDefault();
+    var csrf = document.body.getAttribute("data-csrf") || "";
+    var btn = formEl.querySelector("button[type='submit']");
+    if (btn) btn.disabled = true;
+    try {
+      var resp = await fetch(formEl.action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          "X-Requested-With": "XMLHttpRequest",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ _csrf: csrf }),
+      });
+      var data = await resp.json();
+      if (!data.ok) throw new Error("Like failed");
+      if (btn) {
+        btn.className = "btn btn-sm " + (data.i_liked ? "btn-primary" : "btn-outline");
+        btn.textContent = "❤ " + data.likes;
+        pulseHaptic(btn);
+      }
+    } catch (_) {
+      formEl.submit();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return false;
+  };
 
   window.udaanShareImage = async function (imgUrl, fileName, title, text) {
     var shareBtn = event && event.currentTarget ? event.currentTarget : null;

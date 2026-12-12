@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}HIGH FIVE Challenge — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block title %}5-Task Fun Challenge — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
 {% block content %}
 <main class="app-main">
   <div class="page-head">
     <div>
       <h1>The "HIGH FIVE" 5-Task Challenge</h1>
-      <p>Complete all 5 conference experiences to unlock your Finisher Seal &amp; Digital Souvenir.</p>
+      <p>Tap Mark Complete as you finish each task — unlock your Finisher Seal &amp; Digital Souvenir!</p>
     </div>
     <a class="btn btn-gold" href="{{ url_for('member.certificate') }}">&#127942; View My Certificate</a>
   </div>
@@ -13,8 +13,8 @@
   <section class="card card-elevated" style="margin-bottom:20px;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:10px;">
       <div>
-        <strong style="font-size:18px;">{{ done_cnt }} of {{ total_cnt }} Completed</strong>
-        <div class="muted" style="font-size:13px;">
+        <strong id="challenge-done-count" style="font-size:18px;">{{ done_cnt }} of {{ total_cnt }} Completed</strong>
+        <div id="challenge-left-text" class="muted" style="font-size:13px;">
           {% if total_cnt and done_cnt >= total_cnt %}
             HIGH FIVE Finisher unlocked! Show your Certificate screen at the Souvenir Booth.
           {% else %}
@@ -22,12 +22,12 @@
           {% endif %}
         </div>
       </div>
-      <span class="badge {{ 'badge-emerald' if total_cnt and done_cnt >= total_cnt else 'badge-plum' }}">
+      <span id="challenge-pct-badge" class="badge {{ 'badge-emerald' if total_cnt and done_cnt >= total_cnt else 'badge-plum' }}">
         {{ ((done_cnt / total_cnt) * 100)|round|int if total_cnt else 0 }}% Complete
       </span>
     </div>
     <div class="progress-track">
-      <div class="progress-fill" style="width: {{ ((done_cnt / total_cnt) * 100)|round|int if total_cnt else 0 }}%;"></div>
+      <div id="challenge-progress-fill" class="progress-fill" style="width: {{ ((done_cnt / total_cnt) * 100)|round|int if total_cnt else 0 }}%;"></div>
     </div>
   </section>
 
@@ -35,25 +35,25 @@
   <div class="challenge-row {{ 'done' if t.completed else '' }}">
     <div style="flex:1;min-width:230px;">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="badge {{ 'badge-emerald' if t.completed else 'badge-neutral' }}">
+        <span data-ch-badge data-orig-label="Task #{{ loop.index }}" class="badge {{ 'badge-emerald' if t.completed else 'badge-neutral' }}">
           {{ 'Completed' if t.completed else ('Task #' ~ loop.index) }}
         </span>
-        {% if t.completed and t.completed_at %}
-        <span class="muted" style="font-size:12px;">Done {{ t.completed_at[:16].replace('T', ' ') }}</span>
-        {% endif %}
+        <span data-ch-time class="muted" style="font-size:12px;">
+          {% if t.completed and t.completed_at %}Done {{ t.completed_at[:16].replace('T', ' ') }}{% endif %}
+        </span>
       </div>
       <h2 style="margin:6px 0 2px;font-size:17px;font-weight:800;">{{ t.title }}</h2>
       <p style="margin:0;color:var(--muted);font-size:13.5px;">{{ t.subtitle }}</p>
-      {% if t.note %}
-      <div style="margin-top:6px;font-size:12.5px;color:#065f46;font-weight:600;">Note: {{ t.note }}</div>
-      {% endif %}
+      <div data-ch-note style="margin-top:6px;font-size:12.5px;color:#065f46;font-weight:600;{{ 'display:block;' if t.note else 'display:none;' }}">
+        {% if t.note %}Note: {{ t.note }}{% endif %}
+      </div>
     </div>
 
-    <form method="post" action="{{ url_for('member.challenge_toggle') }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <form method="post" action="{{ url_for('member.challenge_toggle') }}" onsubmit="return udaanToggleChallenge(event, this)" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       <input type="hidden" name="_csrf" value="{{ csrf }}" />
       <input type="hidden" name="task_key" value="{{ t.task_key }}" />
+      <input class="input" style="width:190px;padding:8px 11px;font-size:14px;{{ 'display:none;' if t.completed else '' }}" type="text" name="note" placeholder="Optional quick note" />
       {% if not t.completed %}
-      <input class="input" style="width:190px;padding:8px 11px;font-size:13px;" type="text" name="note" placeholder="Optional quick note" />
       <button type="submit" class="btn btn-primary btn-sm">Mark Complete</button>
       {% else %}
       <button type="submit" class="btn btn-outline btn-sm">Undo</button>

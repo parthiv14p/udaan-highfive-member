@@ -1,7 +1,7 @@
-const CACHE_NAME = "udaan-highfive-member-v4";
+const CACHE_NAME = "udaan-highfive-member-v5";
 const STATIC_SHELL = [
-  "/static/css/app.css?v=4",
-  "/static/js/app.js?v=4",
+  "/static/css/app.css?v=5",
+  "/static/js/app.js?v=5",
   "/static/icons/udaan-192.png",
   "/static/icons/udaan-512.png",
   "/static/udaan-banner-white.png"

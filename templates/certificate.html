@@ -19,7 +19,7 @@
 
   <div class="grid-2" style="align-items:start;">
     <div class="media-preview-box">
-      <img src="{{ url_for('member.certificate_png') }}" alt="Certificate for {{ member.full_name }}" />
+      <img style="cursor:zoom-in;" src="{{ url_for('member.certificate_png') }}" data-lightbox-src="{{ url_for('member.certificate_png') }}" data-lightbox-caption="UDAAN : HIGH FIVE Certificate · {{ member.full_name }}" alt="Certificate for {{ member.full_name }}" onclick="udaanOpenLightbox(this.dataset.lightboxSrc, this.dataset.lightboxCaption)" />
     </div>
 
     <div class="card card-elevated">

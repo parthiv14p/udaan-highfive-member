@@ -518,6 +518,61 @@ class MemberAppTestCase(unittest.TestCase):
         titles = [a["title"] for a in poll_json["new_alerts"]]
         self.assertIn("Desert Buses Boarding Soon", titles)
 
+    def test_07_smooth_ajax_interactions(self):
+        client = self.app.test_client()
+        r_ml = client.get("/manage/login")
+        csrf = self._get_csrf(r_ml.get_data(as_text=True))
+        r_ok = client.post("/manage/login", data={"_csrf": csrf, "password": "StudioPass@123"}, follow_redirects=True)
+        csrf = self._get_csrf(r_ok.get_data(as_text=True))
+        ajax_headers = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}
+
+        # 1. Challenge toggle JSON
+        ch_resp = client.post(
+            "/challenge/toggle",
+            json={"_csrf": csrf, "task_key": "zone_highfive", "note": "Met Zone 1!"},
+            headers=ajax_headers,
+        )
+        self.assertEqual(ch_resp.status_code, 200)
+        ch_json = ch_resp.get_json()
+        self.assertTrue(ch_json["ok"])
+        self.assertEqual(ch_json["state"], "done")
+        self.assertGreaterEqual(ch_json["done_cnt"], 1)
+
+        # 2. Poll vote JSON
+        st_html = client.get("/stage").get_data(as_text=True)
+        pid = re.search(r'action="/polls/(\d+)/vote"', st_html).group(1)
+        pv = client.post(f"/polls/{pid}/vote", json={"_csrf": csrf, "option_idx": 1}, headers=ajax_headers)
+        self.assertEqual(pv.status_code, 200)
+        pv_json = pv.get_json()
+        self.assertTrue(pv_json["ok"])
+        self.assertEqual(pv_json["my_choice"], 1)
+        self.assertGreaterEqual(pv_json["total_votes"], 1)
+
+        # 3. Stage Q&A ask + upvote JSON
+        qa = client.post("/qna/ask", json={"_csrf": csrf, "question": "Super smooth AJAX Q&A!"}, headers=ajax_headers)
+        self.assertEqual(qa.status_code, 200)
+        qa_json = qa.get_json()
+        self.assertTrue(qa_json["ok"])
+        qid = qa_json["item"]["id"]
+        qu = client.post(f"/qna/{qid}/upvote", json={"_csrf": csrf}, headers=ajax_headers)
+        self.assertEqual(qu.status_code, 200)
+        self.assertFalse(qu.get_json()["i_upvoted"])
+
+        # 4. Memory like JSON
+        client.post(
+            "/memories",
+            data={"_csrf": csrf, "caption": "Smooth iOS photo!"},
+            follow_redirects=True,
+        )
+        m_html = client.get("/memories").get_data(as_text=True)
+        mid = re.search(r'action="/memories/(\d+)/like"', m_html).group(1)
+        ml = client.post(f"/memories/{mid}/like", json={"_csrf": csrf}, headers=ajax_headers)
+        self.assertEqual(ml.status_code, 200)
+        ml_json = ml.get_json()
+        self.assertTrue(ml_json["ok"])
+        self.assertTrue(ml_json["i_liked"])
+        self.assertEqual(ml_json["likes"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

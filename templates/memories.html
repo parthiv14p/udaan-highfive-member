@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Memory Wall — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block title %}Photo Wall — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
 {% block content %}
 <main class="app-main">
   <div class="page-head">
     <div>
-      <h1>UDAAN Memory Wall</h1>
-      <p>Share conference candid photos &amp; shoutouts with every fellow delegate.</p>
+      <h1>UDAAN Memory &amp; Photo Wall</h1>
+      <p>Share conference candid photos &amp; tap any photo to view full screen.</p>
     </div>
     {% if cfg.photo_vault_url %}
     <a class="btn btn-gold" href="{{ cfg.photo_vault_url }}" target="_blank" rel="noopener">Open Official HD Vault &#8599;</a>
@@ -36,7 +36,7 @@
     {% for item in items %}
     <article class="memory-card">
       {% if item.photo_url %}
-      <img class="memory-photo" src="{{ item.photo_url }}" alt="Memory by {{ item.author_name }}" loading="lazy" />
+      <img class="memory-photo" style="cursor:zoom-in;" src="{{ item.photo_url }}" data-lightbox-src="{{ item.photo_url }}" data-lightbox-caption="{{ item.caption or item.author_name }}" alt="Memory by {{ item.author_name }}" loading="lazy" onclick="udaanOpenLightbox(this.dataset.lightboxSrc, this.dataset.lightboxCaption)" />
       {% endif %}
       <div class="memory-body">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -46,7 +46,7 @@
             <div class="muted" style="font-size:11.5px;">{{ item.author_zone }}</div>
             {% endif %}
           </div>
-          <form method="post" action="{{ url_for('member.memory_like', mid=item.id) }}">
+          <form method="post" action="{{ url_for('member.memory_like', mid=item.id) }}" onsubmit="return udaanLikeMemory(event, this)">
             <input type="hidden" name="_csrf" value="{{ csrf }}" />
             <button type="submit" class="btn btn-sm {{ 'btn-primary' if item.i_liked else 'btn-outline' }}">
               &#10084; {{ item.likes }}

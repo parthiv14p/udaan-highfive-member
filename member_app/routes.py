@@ -704,8 +704,9 @@ def challenge():
 def challenge_toggle():
     m = _current_member()
     assert m is not None
-    task_key = request.form.get("task_key", "").strip()
-    note = request.form.get("note", "").strip()[:160]
+    data = request.get_json(silent=True) if request.is_json else None
+    task_key = str((data or {}).get("task_key") if data else request.form.get("task_key", "")).strip()
+    note = str((data or {}).get("note") if data else request.form.get("note", "")).strip()[:160]
     with db_conn() as con:
         valid = con.execute("SELECT 1 FROM mc_challenges WHERE task_key = ?", (task_key,)).fetchone()
         if not valid:
@@ -714,20 +715,39 @@ def challenge_toggle():
             "SELECT 1 FROM mc_member_progress WHERE phone_digits = ? AND task_key = ?",
             (m["phone_digits"], task_key),
         ).fetchone()
+        ts = datetime.now().isoformat(timespec="seconds")
         if exists:
             con.execute(
                 "DELETE FROM mc_member_progress WHERE phone_digits = ? AND task_key = ?",
                 (m["phone_digits"], task_key),
             )
             state = "undone"
+            completed_at = ""
         else:
             con.execute(
                 "INSERT INTO mc_member_progress(phone_digits, task_key, completed_at, note) VALUES(?, ?, ?, ?)",
-                (m["phone_digits"], task_key, datetime.now().isoformat(timespec="seconds"), note),
+                (m["phone_digits"], task_key, ts, note),
             )
             state = "done"
+            completed_at = ts
+        total_cnt = int(con.execute("SELECT COUNT(*) AS n FROM mc_challenges").fetchone()["n"] or 5)
+        done_cnt = int(
+            con.execute("SELECT COUNT(*) AS n FROM mc_member_progress WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()["n"] or 0
+        )
     if _is_json():
-        return jsonify({"ok": True, "state": state})
+        pct = int(round((done_cnt / total_cnt) * 100)) if total_cnt else 0
+        return jsonify(
+            {
+                "ok": True,
+                "task_key": task_key,
+                "state": state,
+                "note": note if state == "done" else "",
+                "completed_at": completed_at[:16].replace("T", " "),
+                "done_cnt": done_cnt,
+                "total_cnt": total_cnt,
+                "pct": pct,
+            }
+        )
     flash("HIGH FIVE Challenge updated!" if state == "done" else "Task unmarked.", "success")
     return redirect(url_for("member.challenge"))
 
@@ -782,7 +802,13 @@ def stage():
 def poll_vote(pid: int):
     m = _current_member()
     assert m is not None
-    opt_idx = request.form.get("option_idx", type=int)
+    body_json = request.get_json(silent=True) if request.is_json else None
+    raw_idx = body_json.get("option_idx") if body_json and "option_idx" in body_json else request.form.get("option_idx")
+    try:
+        opt_idx = int(raw_idx) if raw_idx is not None else None
+    except (TypeError, ValueError):
+        opt_idx = None
+
     with db_conn() as con:
         poll = con.execute("SELECT options_json FROM mc_polls WHERE id = ? AND is_active = 1", (pid,)).fetchone()
         if not poll:
@@ -798,6 +824,27 @@ def poll_vote(pid: int):
             """,
             (pid, m["phone_digits"], opt_idx, datetime.now().isoformat(timespec="seconds")),
         )
+        p_votes = con.execute("SELECT option_idx FROM mc_poll_votes WHERE poll_id = ?", (pid,)).fetchall()
+    if _is_json():
+        total_v = len(p_votes)
+        counts = [sum(1 for v in p_votes if int(v["option_idx"]) == idx) for idx in range(len(opts))]
+        return jsonify(
+            {
+                "ok": True,
+                "poll_id": pid,
+                "my_choice": opt_idx,
+                "total_votes": total_v,
+                "options": [
+                    {
+                        "idx": idx,
+                        "label": lbl,
+                        "votes": counts[idx],
+                        "pct": round((counts[idx] / total_v) * 100, 1) if total_v else 0,
+                    }
+                    for idx, lbl in enumerate(opts)
+                ],
+            }
+        )
     flash("Vote recorded!", "success")
     return redirect(url_for("member.stage"))
 
@@ -807,14 +854,35 @@ def poll_vote(pid: int):
 def qna_ask():
     m = _current_member()
     assert m is not None
-    question = request.form.get("question", "").strip()[:240]
+    body_json = request.get_json(silent=True) if request.is_json else None
+    question = str((body_json or {}).get("question") if body_json else request.form.get("question", "")).strip()[:240]
     if not question:
+        if _is_json():
+            return jsonify({"ok": False, "error": "Please type your question or shoutout first."}), 400
         flash("Please type your question or shoutout first.", "error")
         return redirect(url_for("member.stage"))
+    ts = datetime.now().isoformat(timespec="seconds")
     with db_conn() as con:
-        con.execute(
-            "INSERT INTO mc_qna(phone_digits, author_name, author_zone, question, upvotes, is_answered, created_at) VALUES(?, ?, ?, ?, 1, 0, ?)",
-            (m["phone_digits"], m["full_name"], m.get("zone") or "", question, datetime.now().isoformat(timespec="seconds")),
+        row = con.execute(
+            "INSERT INTO mc_qna(phone_digits, author_name, author_zone, question, upvotes, is_answered, created_at) VALUES(?, ?, ?, ?, 1, 0, ?) RETURNING id",
+            (m["phone_digits"], m["full_name"], m.get("zone") or "", question, ts),
+        ).fetchone()
+        qid = int(row["id"])
+        con.execute("INSERT INTO mc_qna_votes(qna_id, phone_digits) VALUES(?, ?) ON CONFLICT(qna_id, phone_digits) DO NOTHING", (qid, m["phone_digits"]))
+    if _is_json():
+        return jsonify(
+            {
+                "ok": True,
+                "item": {
+                    "id": qid,
+                    "author_name": m["full_name"],
+                    "author_zone": m.get("zone") or "",
+                    "question": question,
+                    "upvotes": 1,
+                    "i_upvoted": True,
+                    "is_answered": 0,
+                },
+            }
         )
     flash("Posted to Stage Q&A!", "success")
     return redirect(url_for("member.stage"))
@@ -833,9 +901,14 @@ def qna_upvote(qid: int):
         if exists:
             con.execute("DELETE FROM mc_qna_votes WHERE qna_id = ? AND phone_digits = ?", (qid, m["phone_digits"]))
             con.execute("UPDATE mc_qna SET upvotes = CASE WHEN upvotes > 0 THEN upvotes - 1 ELSE 0 END WHERE id = ?", (qid,))
+            i_upvoted = False
         else:
             con.execute("INSERT INTO mc_qna_votes(qna_id, phone_digits) VALUES(?, ?)", (qid, m["phone_digits"]))
             con.execute("UPDATE mc_qna SET upvotes = upvotes + 1 WHERE id = ?", (qid,))
+            i_upvoted = True
+        row = con.execute("SELECT upvotes FROM mc_qna WHERE id = ?", (qid,)).fetchone()
+    if _is_json():
+        return jsonify({"ok": True, "id": qid, "i_upvoted": i_upvoted, "upvotes": int(row["upvotes"] or 0) if row else 0})
     return redirect(url_for("member.stage"))
 
 
@@ -908,9 +981,14 @@ def memory_like(mid: int):
         if exists:
             con.execute("DELETE FROM mc_memory_likes WHERE memory_id = ? AND phone_digits = ?", (mid, m["phone_digits"]))
             con.execute("UPDATE mc_memories SET likes = CASE WHEN likes > 0 THEN likes - 1 ELSE 0 END WHERE id = ?", (mid,))
+            i_liked = False
         else:
             con.execute("INSERT INTO mc_memory_likes(memory_id, phone_digits) VALUES(?, ?)", (mid, m["phone_digits"]))
             con.execute("UPDATE mc_memories SET likes = likes + 1 WHERE id = ?", (mid,))
+            i_liked = True
+        row = con.execute("SELECT likes FROM mc_memories WHERE id = ?", (mid,)).fetchone()
+    if _is_json():
+        return jsonify({"ok": True, "id": mid, "i_liked": i_liked, "likes": int(row["likes"] or 0) if row else 0})
     return redirect(url_for("member.memories"))
 
 

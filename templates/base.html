@@ -14,10 +14,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=4) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=5) }}" />
   {% block extra_head %}{% endblock %}
 </head>
 <body data-csrf="{{ csrf }}" data-latest-alert-id="{{ latest_alert_id or 0 }}">
+  <div id="nav-progress" class="nav-progress-bar" aria-hidden="true"></div>
   {% if member %}
   {% set ep = request.endpoint or '' %}
   <header class="topbar">
@@ -105,7 +106,8 @@
   </nav>
 
   <div id="more-sheet-backdrop" class="more-sheet-backdrop" onclick="if (event.target === this) udaanToggleMore(false)">
-    <div class="more-sheet">
+    <div id="more-sheet" class="more-sheet">
+      <div class="sheet-grabber" aria-hidden="true"></div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
         <div>
           <strong style="font-size:16px;">More Features</strong>
@@ -130,7 +132,13 @@
   </div>
   {% endif %}
 
-  <script src="{{ url_for('static', filename='js/app.js', v=4) }}"></script>
+  <div id="photo-lightbox" class="photo-lightbox" onclick="if (event.target === this) udaanCloseLightbox()">
+    <button type="button" class="btn btn-outline btn-sm" style="align-self:flex-end;background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.28);margin-bottom:12px;" onclick="udaanCloseLightbox()">Done</button>
+    <img id="photo-lightbox-img" src="" alt="Preview" />
+    <div id="photo-lightbox-caption" style="color:rgba(255,255,255,0.88);font-size:13.5px;margin-top:12px;text-align:center;max-width:540px;"></div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js', v=5) }}"></script>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

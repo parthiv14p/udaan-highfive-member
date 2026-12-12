@@ -19,7 +19,7 @@
 
   <div class="grid-2" style="align-items:start;">
     <div class="media-preview-box">
-      <img src="{{ url_for('member.digital_pass_png') }}" alt="UDAAN Delegate Pass {{ member.pass_code }}" />
+      <img style="cursor:zoom-in;" src="{{ url_for('member.digital_pass_png') }}" data-lightbox-src="{{ url_for('member.digital_pass_png') }}" data-lightbox-caption="Official Delegate Pass · {{ member.pass_code }}" alt="UDAAN Delegate Pass {{ member.pass_code }}" onclick="udaanOpenLightbox(this.dataset.lightboxSrc, this.dataset.lightboxCaption)" />
     </div>
 
     <div class="card card-elevated">
