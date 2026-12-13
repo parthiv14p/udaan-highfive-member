@@ -1,10 +1,13 @@
-const CACHE_NAME = "udaan-highfive-member-v7";
+const CACHE_NAME = "udaan-highfive-member-v8";
 const STATIC_SHELL = [
-  "/static/css/app.css?v=7",
-  "/static/js/app.js?v=7",
+  "/static/css/app.css?v=8",
+  "/static/js/app.js?v=8",
   "/static/icons/udaan-192.png",
   "/static/icons/udaan-512.png",
-  "/static/udaan-banner-white.png"
+  "/static/udaan-banner-white.png",
+  "/static/img/dunes_stage.jpg",
+  "/static/img/fort_sunrise.jpg",
+  "/static/img/bonfire_night.jpg"
 ];
 
 self.addEventListener("install", (event) => {

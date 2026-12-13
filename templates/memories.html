@@ -1,68 +1,115 @@
 {% extends "base.html" %}
-{% block title %}Photo Wall — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block title %}Photos &amp; Selfie Frame — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
 {% block content %}
 <main class="app-main">
   <div class="page-head">
     <div>
-      <h1>UDAAN Memory &amp; Photo Wall</h1>
-      <p>Share conference candid photos &amp; tap any photo to view full screen.</p>
+      <h1>Photos &amp; Selfie Frame</h1>
+      <p>Snap with the live UDAAN Jaisalmer overlay or browse everyone's conference feed.</p>
     </div>
     {% if cfg.photo_vault_url %}
-    <a class="btn btn-gold" href="{{ cfg.photo_vault_url }}" target="_blank" rel="noopener">Open Official HD Vault &#8599;</a>
+    <a class="btn btn-gold btn-sm" href="{{ cfg.photo_vault_url }}" target="_blank" rel="noopener">Official HD Vault &#8599;</a>
     {% endif %}
   </div>
 
-  <section class="card card-elevated" style="margin-bottom:20px;">
-    <h2 class="font-display" style="margin:0 0 12px;font-size:18px;">Share a Conference Moment</h2>
-    <form method="post" action="{{ url_for('member.memories') }}" enctype="multipart/form-data">
-      <input type="hidden" name="_csrf" value="{{ csrf }}" />
-      <div class="grid-2">
-        <div class="field">
-          <label for="memory-caption">Caption or Jaisalmer Shoutout</label>
-          <textarea id="memory-caption" class="textarea" name="caption" maxlength="220" placeholder="Best moment at Jaisalmer with the squad..."></textarea>
+  <!-- UDAAN Branded Selfie Frame Studio -->
+  <section id="selfie-studio" class="card card-elevated" style="margin-bottom:22px;border:1.5px solid var(--gold);"
+           data-member-name="{{ member.full_name }}"
+           data-member-zone="{{ member.zone or 'Delegate' }}"
+           data-member-pass="{{ member.pass_code }}">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+      <div>
+        <span class="badge badge-plum" style="margin-bottom:4px;">UDAAN Camera Studio</span>
+        <h2 class="font-display" style="margin:0;font-size:20px;">&#128248; Stamp Your Jaisalmer Selfie Frame</h2>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="udaanStartSelfieCam()">&#127909; Open Camera</button>
+        <label for="selfie-gallery-pick" class="btn btn-outline btn-sm" style="cursor:pointer;margin:0;">&#128444; Choose Photo</label>
+        <input id="selfie-gallery-pick" type="file" accept="image/*" style="display:none;" onchange="udaanLoadSelfieFile(this)" />
+        <button id="btn-snap-selfie" type="button" class="btn btn-gold btn-sm" style="display:none;" onclick="udaanSnapSelfie()">&#10024; Snap Photo</button>
+      </div>
+    </div>
+
+    <div class="grid-2" style="align-items:center;">
+      <div>
+        <div class="selfie-canvas-wrap">
+          <video id="selfie-video" playsinline muted style="display:none;"></video>
+          <canvas id="selfie-canvas" width="900" height="1125"></canvas>
         </div>
-        <div class="field">
-          <label for="memory-photo">Upload Photo (Optional JPG / PNG / WebP)</label>
-          <input id="memory-photo" class="input" type="file" name="photo" accept="image/*" onchange="udaanPreviewUpload(this, 'memory-preview-img')" />
-          <img id="memory-preview-img" alt="Preview" style="display:none;max-height:140px;border-radius:10px;margin-top:8px;object-fit:cover;" />
+        <div class="selfie-theme-row" aria-label="Selfie Frame Style">
+          <button type="button" class="selfie-theme-btn active" data-theme="sunset" onclick="udaanSetSelfieTheme('sunset', this)">&#127749; Sunset Glow</button>
+          <button type="button" class="selfie-theme-btn" data-theme="gold" onclick="udaanSetSelfieTheme('gold', this)">&#10024; Thar Gold</button>
+          <button type="button" class="selfie-theme-btn" data-theme="neon" onclick="udaanSetSelfieTheme('neon', this)">&#9889; Neon Pulse</button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary">&#128248; Post to Memory Wall</button>
-    </form>
+
+      <form method="post" action="{{ url_for('member.memories') }}" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{ csrf }}" />
+        <input type="hidden" id="selfie-photo-data" name="photo_data" value="" />
+        <div class="field">
+          <label for="memory-caption">Caption or Jaisalmer Shoutout</label>
+          <textarea id="memory-caption" class="textarea" name="caption" maxlength="220" placeholder="Dunes, fort &amp; best Rotaract/UDAAN crew..."></textarea>
+        </div>
+        <div class="field">
+          <label for="memory-photo" class="muted" style="font-size:12px;">Or Direct Upload (without Frame)</label>
+          <input id="memory-photo" class="input" type="file" name="photo" accept="image/*" />
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button id="btn-post-selfie" type="submit" class="btn btn-primary" style="flex:1;">&#128640; Post to Photo Feed</button>
+          <button type="button" class="btn btn-outline" onclick="udaanShareSelfie()">&#128228; Share / Save</button>
+        </div>
+      </form>
+    </div>
   </section>
 
-  {% if items %}
-  <section class="memory-grid">
-    {% for item in items %}
-    <article class="memory-card">
-      {% if item.photo_url %}
-      <img class="memory-photo" style="cursor:zoom-in;" src="{{ item.photo_url }}" data-lightbox-src="{{ item.photo_url }}" data-lightbox-caption="{{ item.caption or item.author_name }}" alt="Memory by {{ item.author_name }}" loading="lazy" onclick="udaanOpenLightbox(this.dataset.lightboxSrc, this.dataset.lightboxCaption)" />
-      {% endif %}
-      <div class="memory-body">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <div>
-            <strong style="font-size:14px;">{{ item.author_name }}</strong>
-            {% if item.author_zone %}
-            <div class="muted" style="font-size:11.5px;">{{ item.author_zone }}</div>
-            {% endif %}
-          </div>
-          <form method="post" action="{{ url_for('member.memory_like', mid=item.id) }}" onsubmit="return udaanLikeMemory(event, this)">
-            <input type="hidden" name="_csrf" value="{{ csrf }}" />
-            <button type="submit" class="btn btn-sm {{ 'btn-primary' if item.i_liked else 'btn-outline' }}">
-              &#10084; {{ item.likes }}
-            </button>
-          </form>
-        </div>
-        {% if item.caption %}
-        <p style="margin:0;font-size:13.5px;color:var(--ink-2);line-height:1.48;">{{ item.caption }}</p>
-        {% endif %}
-        <div class="muted" style="font-size:11.5px;margin-top:auto;">{{ item.created_at[:16].replace('T', ' ') }}</div>
+  <!-- Instagram Photo Feed -->
+  {% set photo_items = items|selectattr('photo_url')|list %}
+  {% set text_items = items|rejectattr('photo_url')|list %}
+
+  {% if photo_items %}
+  <section class="ig-photo-grid" style="margin-bottom:22px;">
+    {% for item in photo_items %}
+    <article class="ig-photo-tile">
+      <img src="{{ item.photo_url }}" alt="Memory by {{ item.author_name }}" loading="lazy"
+           data-lightbox-src="{{ item.photo_url }}"
+           data-lightbox-caption="{{ item.author_name }}{% if item.caption %} — {{ item.caption }}{% endif %}"
+           onclick="udaanOpenLightbox(this.dataset.lightboxSrc, this.dataset.lightboxCaption)" />
+      <div class="ig-photo-overlay">
+        <span class="glass-pill" style="padding:4px 9px;font-size:11px;max-width:65%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+          {{ item.author_name.split(' ')[0] }}{% if item.caption %} &middot; {{ item.caption[:18] }}{% endif %}
+        </span>
+        <form method="post" action="{{ url_for('member.memory_like', mid=item.id) }}" onsubmit="return udaanLikeMemory(event, this)">
+          <input type="hidden" name="_csrf" value="{{ csrf }}" />
+          <button type="submit" class="ig-heart-pill {{ 'liked' if item.i_liked }}">&#10084; {{ item.likes }}</button>
+        </form>
       </div>
     </article>
     {% endfor %}
   </section>
-  {% else %}
-  <div class="card"><p class="muted" style="margin:0;">No memories posted yet. Upload the very first Jaisalmer moment above!</p></div>
+  {% endif %}
+
+  {% if text_items %}
+  <section class="grid-3">
+    {% for item in text_items %}
+    <article class="card card-elevated" style="display:flex;flex-direction:column;gap:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div>
+          <strong style="font-size:14px;">{{ item.author_name }}</strong>
+          {% if item.author_zone %}<div class="muted" style="font-size:11.5px;">{{ item.author_zone }}</div>{% endif %}
+        </div>
+        <form method="post" action="{{ url_for('member.memory_like', mid=item.id) }}" onsubmit="return udaanLikeMemory(event, this)">
+          <input type="hidden" name="_csrf" value="{{ csrf }}" />
+          <button type="submit" class="btn btn-sm {{ 'btn-primary' if item.i_liked else 'btn-outline' }}">&#10084; {{ item.likes }}</button>
+        </form>
+      </div>
+      <p style="margin:0;font-size:13.5px;color:var(--ink-2);line-height:1.48;">{{ item.caption }}</p>
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if not items %}
+  <div class="card"><p class="muted" style="margin:0;">No photos posted yet — tap Camera or Choose Photo above to drop the very first one!</p></div>
   {% endif %}
 </main>
 {% endblock %}

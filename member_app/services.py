@@ -56,14 +56,7 @@ def format_food_label(raw: str | None) -> str:
     return val
 
 
-def save_image_upload(file: Any, max_dim: int = 1280, square_crop: bool = False) -> str | None:
-    if not file or not getattr(file, "filename", ""):
-        return None
-    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
-    if ext not in ALLOWED_IMAGE_EXTS:
-        raise ValueError("Please upload a PNG, JPG, JPEG, or WEBP image.")
-
-    raw_bytes = file.read()
+def save_image_bytes(raw_bytes: bytes, max_dim: int = 1280, square_crop: bool = False) -> str | None:
     if not raw_bytes:
         return None
     if len(raw_bytes) > MAX_UPLOAD_BYTES:
@@ -107,6 +100,29 @@ def save_image_upload(file: Any, max_dim: int = 1280, square_crop: bool = False)
             (fname, "image/jpeg", img_bytes, datetime.now().isoformat(timespec="seconds")),
         )
     return fname
+
+
+def save_image_upload(file: Any, max_dim: int = 1280, square_crop: bool = False) -> str | None:
+    if not file or not getattr(file, "filename", ""):
+        return None
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in ALLOWED_IMAGE_EXTS:
+        raise ValueError("Please upload a PNG, JPG, JPEG, or WEBP image.")
+    return save_image_bytes(file.read(), max_dim=max_dim, square_crop=square_crop)
+
+
+def save_base64_image(data_url: str, max_dim: int = 1280) -> str | None:
+    import base64
+
+    txt = (data_url or "").strip()
+    if not txt or "," not in txt or not txt.startswith("data:image/"):
+        return None
+    b64_part = txt.split(",", 1)[1]
+    try:
+        raw = base64.b64decode(b64_part, validate=True)
+    except Exception as exc:
+        raise ValueError("Invalid framed selfie image data.") from exc
+    return save_image_bytes(raw, max_dim=max_dim, square_crop=False)
 
 
 def get_uploaded_media(filename: str) -> tuple[bytes, str] | None:

@@ -1301,3 +1301,534 @@ textarea {
   background: #fff1f2 !important;
   color: #9f1239 !important;
 }
+
+
+/* ── Option C: Social Story & Neon Pulse Festival Redesign ── */
+.mobile-bottom-nav-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+.icon-dot-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.icon-dot-btn:active {
+  transform: scale(0.94);
+}
+
+.icon-dot-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--magenta);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
+}
+
+/* Instagram Story Rings Strip */
+.story-strip {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 4px 2px 10px;
+  margin-bottom: 16px;
+}
+
+.story-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.story-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  width: 68px;
+  text-align: center;
+}
+
+.story-item:active .story-ring {
+  transform: scale(0.93);
+}
+
+.story-ring {
+  width: 62px;
+  height: 62px;
+  padding: 2.5px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #c81e6a 0%, #f59e0b 55%, #8b5cf6 100%);
+  box-shadow: 0 6px 14px rgba(200, 30, 106, 0.18);
+  transition: transform 0.15s ease;
+}
+
+.story-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #ffffff;
+  padding: 2.5px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.story-inner img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.story-emoji {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--surface-tint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 23px;
+}
+
+.story-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Full-Bleed Sunset Event Photography Hero */
+.photo-hero {
+  position: relative;
+  border-radius: 24px;
+  overflow: hidden;
+  min-height: 250px;
+  background-color: #1c1028;
+  box-shadow: var(--shadow-md);
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.photo-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(16, 10, 26, 0.25) 0%, rgba(16, 10, 26, 0.45) 45%, rgba(16, 10, 26, 0.90) 100%);
+}
+
+.photo-hero-content {
+  position: relative;
+  z-index: 2;
+  padding: 18px 20px 20px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  gap: 32px;
+}
+
+.glass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Dark Neon Catch / Zone Podium Container (Option C Right Phone Aesthetic) */
+.neon-panel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  padding: 22px;
+  color: #ffffff;
+  background:
+    radial-gradient(circle at 85% 15%, rgba(200, 30, 106, 0.36) 0%, transparent 45%),
+    radial-gradient(circle at 15% 85%, rgba(245, 185, 66, 0.24) 0%, transparent 45%),
+    linear-gradient(155deg, #0d0818 0%, #1c0f33 55%, #120820 100%);
+  box-shadow: var(--shadow-lg);
+}
+
+.neon-sub {
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.podium-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.podium-card {
+  border-radius: 18px;
+  padding: 14px 12px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.podium-card.rank-1 {
+  background: linear-gradient(155deg, rgba(245, 185, 66, 0.26), rgba(200, 30, 106, 0.28));
+  border-color: rgba(245, 185, 66, 0.65);
+  box-shadow: 0 10px 26px rgba(245, 185, 66, 0.18);
+}
+
+/* Instagram 2-Column Photo Grid with Floating Counter Pills */
+.ig-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ig-photo-tile {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  aspect-ratio: 4 / 5;
+  background: #1b1128;
+  box-shadow: var(--shadow-sm);
+}
+
+.ig-photo-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  cursor: zoom-in;
+}
+
+.ig-photo-overlay {
+  position: absolute;
+  inset: auto 8px 8px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ig-heart-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 10, 26, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+}
+
+/* Pokémon-Style Radar & Catch Dex Cards */
+.radar-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.radar-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(245, 185, 66, 0.55);
+  animation: radarPing 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.radar-ring.r2 {
+  animation-delay: 1.2s;
+  border-color: rgba(200, 30, 106, 0.65);
+}
+
+@keyframes radarPing {
+  0% { transform: scale(0.42); opacity: 0.95; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+.radar-core {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #c81e6a, #f5b942);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  box-shadow: 0 0 24px rgba(200, 30, 106, 0.65);
+  position: relative;
+  z-index: 2;
+}
+
+.dex-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dex-card {
+  background: var(--surface);
+  border-radius: 18px;
+  padding: 14px;
+  border: 1.5px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-xs);
+}
+
+.dex-card.rarity-legendary {
+  border-color: #f59e0b;
+  background: linear-gradient(160deg, #fffdf4 0%, #fef3c7 100%);
+}
+
+.dex-card.rarity-epic {
+  border-color: #c026d3;
+  background: linear-gradient(160deg, #fdf8ff 0%, #fae8ff 100%);
+}
+
+.dex-card.rarity-rare {
+  border-color: #38bdf8;
+  background: linear-gradient(160deg, #f7fcff 0%, #e0f2fe 100%);
+}
+
+.dex-card.silhouette {
+  background: #171026;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* Gotcha Capture Pop Overlay */
+.capture-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  background: rgba(12, 8, 22, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.24s ease, visibility 0.24s ease;
+}
+
+.capture-modal.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.capture-box {
+  width: 100%;
+  max-width: 390px;
+  border-radius: 26px;
+  padding: 26px 22px;
+  text-align: center;
+  color: #ffffff;
+  background: linear-gradient(160deg, #210d38 0%, #4d1244 55%, #170d28 100%);
+  border: 2px solid rgba(245, 185, 66, 0.72);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  transform: scale(0.9);
+  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.capture-modal.open .capture-box {
+  transform: scale(1);
+}
+
+/* Selfie Frame Studio */
+.selfie-canvas-wrap {
+  border-radius: 18px;
+  overflow: hidden;
+  background: #140d22;
+  max-width: 360px;
+  margin: 0 auto;
+  box-shadow: var(--shadow-md);
+}
+
+.selfie-canvas-wrap canvas,
+.selfie-canvas-wrap video {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+@media (max-width: 780px) {
+  .dex-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .podium-grid {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 480px) {
+  .dex-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Social & Option C Polish Helpers */
+.ig-heart-pill.liked {
+  background: var(--magenta);
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 4px 12px rgba(200, 30, 106, 0.4);
+}
+
+@media (min-width: 781px) {
+  .ig-photo-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.story-ring.story-gold {
+  background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 55%, #d97706 100%);
+}
+
+.story-ring.story-dark {
+  background: linear-gradient(135deg, #1e1233 0%, #c81e6a 65%, #f5b942 100%);
+}
+
+.people-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .people-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .people-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rarity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rarity-pill.legendary {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+
+.rarity-pill.epic {
+  background: #fae8ff;
+  color: #86198f;
+  border: 1px solid #d946ef;
+}
+
+.rarity-pill.rare {
+  background: #e0f2fe;
+  color: #075985;
+  border: 1px solid #38bdf8;
+}
+
+.rarity-pill.common {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.selfie-theme-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.selfie-theme-btn {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.selfie-theme-btn.active {
+  background: var(--plum);
+  color: #ffffff;
+  border-color: var(--plum);
+}
+
+.qr-scan-box {
+  border-radius: 16px;
+  overflow: hidden;
+  background: #120820;
+  padding: 10px;
+  margin-top: 10px;
+  text-align: center;
+}
+
+.qr-scan-box video {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 12px;
+  object-fit: cover;
+}

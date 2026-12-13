@@ -310,12 +310,68 @@
 
     updatePushUiStatus();
     startInAppAlertPoll();
+    refreshGamesStateOnce();
     startGamesLiveRefresh();
     setupMoreSwipeGesture();
     setupNavProgressBar();
+    if (document.getElementById("selfie-canvas")) {
+      window.udaanRenderSelfieFrame();
+    }
   });
 
-  // Real-Time High-Five PIN Connect
+  window.udaanOpenCaptureModal = function (data) {
+    var modal = document.getElementById("capture-modal");
+    if (!modal || !data) return;
+    var rarityEl = document.getElementById("capture-rarity-pill");
+    var avatarEl = document.getElementById("capture-avatar");
+    var nameEl = document.getElementById("capture-name");
+    var metaEl = document.getElementById("capture-meta");
+    var clubEl = document.getElementById("capture-club");
+    var xpEl = document.getElementById("capture-xp");
+    var igEl = document.getElementById("capture-ig");
+    var rankEl = document.getElementById("capture-rank-line");
+
+    var rar = String(data.rarity || "Common");
+    if (rarityEl) {
+      rarityEl.textContent = "✦ " + rar.toUpperCase() + " CATCH ✦";
+      rarityEl.className = "rarity-pill " + rar.toLowerCase();
+    }
+    if (avatarEl) {
+      if (data.partner_avatar) {
+        avatarEl.innerHTML = '<img src="' + escapeHtml(data.partner_avatar) + '" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">';
+      } else {
+        avatarEl.textContent = data.partner_initials || "U5";
+      }
+    }
+    if (nameEl) nameEl.textContent = data.partner_name || "Fellow Delegate";
+    if (metaEl) metaEl.textContent = (data.partner_zone || "Zone") + " · " + (data.partner_slab || "Delegate");
+    if (clubEl) clubEl.textContent = data.partner_club || data.partner_bio || "UDAAN : HIGH FIVE Jaisalmer";
+    if (xpEl) xpEl.textContent = "+" + (data.points_earned || 25) + " XP" + (data.is_cross_zone ? " (Cross-Zone Bonus!)" : "");
+    if (igEl) {
+      if (data.partner_ig) {
+        var cleanIg = String(data.partner_ig).replace(/^@+/, "");
+        igEl.href = "https://instagram.com/" + encodeURIComponent(cleanIg);
+        igEl.textContent = "@" + cleanIg;
+        igEl.style.display = "inline-flex";
+      } else {
+        igEl.style.display = "none";
+      }
+    }
+    if (rankEl && data.trainer_rank) {
+      rankEl.textContent = "Lv." + (data.trainer_level || 1) + " · " + data.trainer_rank + " (" + (data.my_points || 0) + " XP)";
+    }
+    modal.classList.add("open");
+    if (navigator.vibrate) {
+      try { navigator.vibrate([20, 35, 30]); } catch (_) {}
+    }
+  };
+
+  window.udaanCloseCaptureModal = function () {
+    var modal = document.getElementById("capture-modal");
+    if (modal) modal.classList.remove("open");
+  };
+
+  // Real-Time UDAAN CATCH Connect
   window.udaanConnectFriend = async function (event, formEl) {
     if (event) event.preventDefault();
     var csrf = document.body.getAttribute("data-csrf") || "";
@@ -348,7 +404,7 @@
           msgBox.style.display = "block";
           msgBox.style.background = "var(--red-soft)";
           msgBox.style.color = "#991b1b";
-          msgBox.textContent = data.error || "Could not connect.";
+          msgBox.textContent = data.error || "Could not catch delegate.";
         }
         return false;
       }
@@ -357,29 +413,62 @@
         msgBox.style.background = "var(--emerald-soft)";
         msgBox.style.color = "#065f46";
         msgBox.textContent =
-          "High-Five Connected with " +
+          "GOTCHA! Caught " +
           data.partner_name +
-          "! +" +
+          " (" +
+          (data.rarity || "Common") +
+          ") · +" +
           data.points_earned +
-          " pts" +
-          (data.is_cross_zone ? " (Cross-Zone Bonus!)" : "");
+          " XP!";
       }
       if (codeIn) codeIn.value = "";
       if (pinIn) pinIn.value = "";
       var ptsEl = document.getElementById("my-game-points");
       if (ptsEl) {
-        ptsEl.textContent = "⚡ " + data.my_points + " pts";
+        ptsEl.textContent = "⚡ " + data.my_points + " XP";
         pulseHaptic(ptsEl);
+      }
+      var lvEl = document.getElementById("trainer-level-label");
+      if (lvEl && data.trainer_rank) {
+        lvEl.textContent = "Lv." + (data.trainer_level || 1) + " · " + data.trainer_rank;
+      }
+      var caughtCntEl = document.getElementById("my-caught-count");
+      if (caughtCntEl && data.caught_count !== undefined) {
+        caughtCntEl.textContent = String(data.caught_count) + " Caught";
+      }
+      var dexGrid = document.getElementById("caught-dex-grid");
+      if (dexGrid) {
+        var emptyNote = document.getElementById("empty-dex-note");
+        if (emptyNote) emptyNote.remove();
+        var wildEl = dexGrid.querySelector('.dex-card.silhouette[data-pass-code="' + String(data.partner_pass || "").replace(/"/g, "") + '"]');
+        if (wildEl) wildEl.remove();
+
+        var rarCls = "rarity-" + String(data.rarity || "common").toLowerCase();
+        var card = document.createElement("div");
+        card.className = "dex-card " + rarCls;
+        var avHtml = data.partner_avatar
+          ? '<img src="' + escapeHtml(data.partner_avatar) + '" alt="" style="width:42px;height:42px;border-radius:50%;object-fit:cover;">'
+          : '<div class="avatar" style="width:42px;height:42px;font-size:15px;">' + escapeHtml(data.partner_initials || "U5") + "</div>";
+        card.innerHTML =
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+          '<span class="rarity-pill ' + escapeHtml(String(data.rarity || "common").toLowerCase()) + '">' + escapeHtml(data.rarity || "Common") + "</span>" +
+          '<span class="mono" style="font-size:11.5px;font-weight:800;color:var(--plum);">+' + escapeHtml(String(data.points_earned || 25)) + " XP</span></div>" +
+          '<div style="display:flex;align-items:center;gap:10px;margin-top:2px;">' + avHtml +
+          '<div style="min-width:0;"><div style="font-weight:800;font-size:14px;">' + escapeHtml(data.partner_name) + '</div>' +
+          '<div class="muted" style="font-size:11.5px;">' + escapeHtml(data.partner_zone || "Zone") + "</div></div></div>" +
+          '<div class="muted" style="font-size:12px;">' + escapeHtml(data.partner_club || data.partner_pass || "") + "</div>";
+        dexGrid.prepend(card);
       }
       var myConns = document.getElementById("my-conns-list");
       if (myConns) {
         var d = document.createElement("div");
         d.style.cssText = "font-size:13px;padding:7px 10px;border-radius:8px;background:var(--emerald-soft);color:#065f46;font-weight:600;";
-        d.textContent = "✓ Connected with " + data.partner_name + " (" + data.partner_zone + ") · +" + data.points_earned + " pts";
+        d.textContent = "✓ Caught " + data.partner_name + " (" + (data.rarity || "Common") + ") · +" + data.points_earned + " XP";
         myConns.prepend(d);
       }
+      window.udaanOpenCaptureModal(data);
       refreshGamesStateOnce();
-      showLiveToast("High-Five Connected!", data.partner_name + " · +" + data.points_earned + " pts", "");
+      showLiveToast("GOTCHA!", data.partner_name + " · +" + data.points_earned + " XP", "");
     } catch (_) {
       formEl.submit();
     } finally {
@@ -437,7 +526,7 @@
 
       var ptsEl = document.getElementById("my-game-points");
       if (ptsEl) {
-        ptsEl.textContent = "⚡ " + data.my_points + " pts";
+        ptsEl.textContent = "⚡ " + data.my_points + " XP";
         pulseHaptic(ptsEl);
       }
       refreshGamesStateOnce();
@@ -454,19 +543,24 @@
       .then(function (data) {
         if (!data || !data.ok) return;
         var ptsEl = document.getElementById("my-game-points");
-        if (ptsEl) ptsEl.textContent = "⚡ " + data.my_points + " pts";
+        if (ptsEl) ptsEl.textContent = "⚡ " + data.my_points + " XP";
+        var lvEl = document.getElementById("trainer-level-label");
+        if (lvEl && data.trainer_rank) {
+          lvEl.textContent = "Lv." + (data.trainer_level || 1) + " · " + data.trainer_rank;
+        }
 
-        var zwList = document.getElementById("zone-war-list");
-        if (zwList && Array.isArray(data.zone_wars) && data.zone_wars.length) {
-          var topPts = data.zone_wars[0].total_pts || 1;
-          zwList.innerHTML = data.zone_wars
-            .map(function (zw) {
-              var pct = zw.total_pts > 0 ? Math.round((zw.total_pts / topPts) * 100) : 6;
+        var podGrid = document.getElementById("zone-podium-grid");
+        if (podGrid && Array.isArray(data.zone_wars) && data.zone_wars.length) {
+          podGrid.innerHTML = data.zone_wars
+            .slice(0, 3)
+            .map(function (zw, idx) {
+              var medal = idx === 0 ? "👑" : idx === 1 ? "🥈" : "🥉";
               return (
-                '<div><div style="display:flex;justify-content:space-between;font-size:13.5px;font-weight:700;margin-bottom:4px;">' +
-                "<span>" + escapeHtml(zw.zone) + ' <span class="muted" style="font-weight:500;">(' + zw.players + " players)</span></span>" +
-                '<span class="mono" style="color:var(--plum);">' + zw.total_pts + " pts</span></div>" +
-                '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;"></div></div></div>'
+                '<div class="podium-card' + (idx === 0 ? " rank-1" : "") + '">' +
+                '<div style="font-size:20px;">' + medal + "</div>" +
+                '<div style="font-size:13px;font-weight:800;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(zw.zone) + "</div>" +
+                '<div class="mono" style="font-size:18px;font-weight:900;color:#fbbf24;margin-top:2px;">' + zw.total_pts + "</div>" +
+                '<div class="neon-sub" style="font-size:11px;">' + zw.players + " players</div></div>"
               );
             })
             .join("");
@@ -479,7 +573,7 @@
               return (
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 11px;background:var(--surface-soft);border-radius:10px;font-size:13.5px;">' +
                 '<div><strong class="mono" style="color:var(--plum);margin-right:6px;">#' + (idx + 1) + "</strong><strong>" + escapeHtml(lp.full_name) + '</strong> <span class="muted" style="font-size:12px;">· ' + escapeHtml(lp.zone) + "</span></div>" +
-                '<strong class="mono">' + lp.points + " pts</strong></div>"
+                '<strong class="mono">' + lp.points + " XP</strong></div>"
               );
             })
             .join("");
@@ -491,9 +585,9 @@
             .map(function (c) {
               return (
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 11px;background:var(--surface-soft);border-radius:10px;font-size:13px;">' +
-                "<div><strong>" + escapeHtml(c.from_name) + "</strong> 🤝 <strong>" + escapeHtml(c.to_name) + "</strong>" +
-                (c.is_cross_zone ? ' <span class="badge badge-gold" style="margin-left:4px;">Cross-Zone!</span>' : "") + "</div>" +
-                '<span class="mono" style="color:var(--plum);font-weight:700;">+' + c.points_awarded + " pts</span></div>"
+                "<div><strong>" + escapeHtml(c.from_name) + "</strong> ⚡ <strong>" + escapeHtml(c.to_name) + "</strong>" +
+                (c.rarity ? ' <span class="rarity-pill ' + escapeHtml(String(c.rarity).toLowerCase()) + '" style="margin-left:4px;">' + escapeHtml(c.rarity) + "</span>" : "") + "</div>" +
+                '<span class="mono" style="color:var(--plum);font-weight:700;">+' + c.points_awarded + " XP</span></div>"
               );
             })
             .join("");
@@ -526,6 +620,7 @@
     if (e.key === "Escape") {
       window.udaanCloseLightbox();
       window.udaanToggleMore(false);
+      window.udaanCloseCaptureModal();
     }
   });
 
@@ -760,7 +855,11 @@
       var data = await resp.json();
       if (!data.ok) throw new Error("Like failed");
       if (btn) {
-        btn.className = "btn btn-sm " + (data.i_liked ? "btn-primary" : "btn-outline");
+        if (btn.classList.contains("ig-heart-pill")) {
+          btn.classList.toggle("liked", Boolean(data.i_liked));
+        } else {
+          btn.className = "btn btn-sm " + (data.i_liked ? "btn-primary" : "btn-outline");
+        }
         btn.textContent = "❤ " + data.likes;
         pulseHaptic(btn);
       }
@@ -840,5 +939,326 @@
     var sheet = document.getElementById("more-sheet-backdrop");
     if (!sheet) return;
     sheet.classList.toggle("open", Boolean(open));
+  };
+
+  // ── In-App QR Scanner for UDAAN CATCH ──
+  var _qrStream = null;
+  var _qrTimer = null;
+
+  window.udaanStopQrScan = function () {
+    if (_qrTimer) {
+      clearInterval(_qrTimer);
+      _qrTimer = null;
+    }
+    if (_qrStream) {
+      _qrStream.getTracks().forEach(function (t) { t.stop(); });
+      _qrStream = null;
+    }
+    var box = document.getElementById("qr-scan-box");
+    if (box) box.style.display = "none";
+  };
+
+  window.udaanStartQrScan = async function () {
+    var box = document.getElementById("qr-scan-box");
+    var vid = document.getElementById("qr-scan-video");
+    var st = document.getElementById("qr-scan-status");
+    if (!box || !vid) return;
+    window.udaanStopQrScan();
+    box.style.display = "block";
+    if (st) st.textContent = "Starting camera… point at a fellow delegate's Pass QR";
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (st) st.textContent = "Camera preview unavailable here — type Pass ID & 4-digit PIN below.";
+      return;
+    }
+    try {
+      _qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      vid.srcObject = _qrStream;
+      await vid.play();
+    } catch (_) {
+      if (st) st.textContent = "Camera permission declined — type Pass ID below or scan with iPhone Camera app.";
+      return;
+    }
+
+    if (!("BarcodeDetector" in window)) {
+      if (st) st.textContent = "Point your iPhone Camera app directly at the Pass QR, or enter Pass ID below.";
+      return;
+    }
+
+    var detector;
+    try {
+      detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+    } catch (_) {
+      if (st) st.textContent = "Use your phone camera or enter Pass ID below.";
+      return;
+    }
+
+    if (st) st.textContent = "Scanning… hold QR inside frame";
+    _qrTimer = setInterval(async function () {
+      if (!vid || vid.readyState < 2) return;
+      try {
+        var codes = await detector.detect(vid);
+        if (!codes || !codes.length) return;
+        var raw = String(codes[0].rawValue || "");
+        var match = raw.match(/connect=([A-Za-z0-9_-]+)/i) || raw.match(/(UDAAN-[A-Za-z0-9-]+)/i);
+        if (match && match[1]) {
+          var codeIn = document.getElementById("catch-partner-code");
+          if (codeIn) codeIn.value = match[1].toUpperCase();
+          window.udaanStopQrScan();
+          var pinIn = document.getElementById("catch-partner-pin");
+          if (pinIn) pinIn.focus();
+          showLiveToast("Pass Scanned!", match[1].toUpperCase() + " — now ask their 4-digit PIN!", "");
+        }
+      } catch (_) {}
+    }, 350);
+  };
+
+  // ── UDAAN Branded Selfie Frame Studio ──
+  var _selfieState = {
+    theme: "sunset",
+    stream: null,
+    sourceCanvas: null,
+  };
+
+  function _drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  window.udaanSetSelfieTheme = function (theme, btnEl) {
+    _selfieState.theme = theme || "sunset";
+    document.querySelectorAll(".selfie-theme-btn[data-theme]").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-theme") === _selfieState.theme);
+    });
+    if (btnEl) pulseHaptic(btnEl);
+    window.udaanRenderSelfieFrame();
+  };
+
+  window.udaanStartSelfieCam = async function () {
+    var vid = document.getElementById("selfie-video");
+    var canvas = document.getElementById("selfie-canvas");
+    var snapBtn = document.getElementById("btn-snap-selfie");
+    if (!vid || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showLiveToast("Use Gallery", "Pick any photo from your Camera Roll to apply the UDAAN Frame!", "");
+      return;
+    }
+    try {
+      if (_selfieState.stream) {
+        _selfieState.stream.getTracks().forEach(function (t) { t.stop(); });
+      }
+      _selfieState.stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 900 }, height: { ideal: 1125 } },
+      });
+      vid.srcObject = _selfieState.stream;
+      vid.style.display = "block";
+      if (canvas) canvas.style.display = "none";
+      if (snapBtn) snapBtn.style.display = "inline-flex";
+      await vid.play();
+    } catch (_) {
+      showLiveToast("Camera Blocked", "Tap Choose Photo to apply the UDAAN Frame to any gallery photo.", "");
+    }
+  };
+
+  window.udaanSnapSelfie = function () {
+    var vid = document.getElementById("selfie-video");
+    var canvas = document.getElementById("selfie-canvas");
+    var snapBtn = document.getElementById("btn-snap-selfie");
+    if (!vid) return;
+    var w = vid.videoWidth || 900;
+    var h = vid.videoHeight || 1125;
+    var off = document.createElement("canvas");
+    off.width = w;
+    off.height = h;
+    var octx = off.getContext("2d");
+    // Mirror front camera naturally
+    octx.translate(w, 0);
+    octx.scale(-1, 1);
+    octx.drawImage(vid, 0, 0, w, h);
+    _selfieState.sourceCanvas = off;
+    if (_selfieState.stream) {
+      _selfieState.stream.getTracks().forEach(function (t) { t.stop(); });
+      _selfieState.stream = null;
+    }
+    vid.style.display = "none";
+    if (snapBtn) snapBtn.style.display = "none";
+    if (canvas) canvas.style.display = "block";
+    window.udaanRenderSelfieFrame();
+  };
+
+  window.udaanLoadSelfieFile = function (inputEl) {
+    if (!inputEl || !inputEl.files || !inputEl.files[0]) return;
+    if (_selfieState.stream) {
+      _selfieState.stream.getTracks().forEach(function (t) { t.stop(); });
+      _selfieState.stream = null;
+    }
+    var vid = document.getElementById("selfie-video");
+    var canvas = document.getElementById("selfie-canvas");
+    var snapBtn = document.getElementById("btn-snap-selfie");
+    if (vid) vid.style.display = "none";
+    if (snapBtn) snapBtn.style.display = "none";
+    if (canvas) canvas.style.display = "block";
+
+    var reader = new FileReader();
+    reader.onload = function (ev) {
+      var img = new Image();
+      img.onload = function () {
+        var off = document.createElement("canvas");
+        off.width = img.naturalWidth || img.width || 900;
+        off.height = img.naturalHeight || img.height || 1125;
+        off.getContext("2d").drawImage(img, 0, 0);
+        _selfieState.sourceCanvas = off;
+        window.udaanRenderSelfieFrame();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(inputEl.files[0]);
+  };
+
+  window.udaanRenderSelfieFrame = function () {
+    var canvas = document.getElementById("selfie-canvas");
+    var studio = document.getElementById("selfie-studio");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    var W = canvas.width;
+    var H = canvas.height;
+    var theme = _selfieState.theme || "sunset";
+    var mName = (studio && studio.getAttribute("data-member-name")) || "UDAAN Delegate";
+    var mZone = (studio && studio.getAttribute("data-member-zone")) || "District 3060";
+    var mPass = (studio && studio.getAttribute("data-member-pass")) || "UDAAN";
+
+    // Outer metallic/sunset frame gradient
+    var grad = ctx.createLinearGradient(0, 0, W, H);
+    if (theme === "gold") {
+      grad.addColorStop(0, "#4d0f2e");
+      grad.addColorStop(0.45, "#d97706");
+      grad.addColorStop(1, "#fef08a");
+    } else if (theme === "neon") {
+      grad.addColorStop(0, "#0d0818");
+      grad.addColorStop(0.5, "#c81e6a");
+      grad.addColorStop(1, "#38bdf8");
+    } else {
+      grad.addColorStop(0, "#6d133e");
+      grad.addColorStop(0.55, "#c81e6a");
+      grad.addColorStop(1, "#f59e0b");
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Inner photo viewport
+    var pad = 28;
+    var ix = pad;
+    var iy = pad;
+    var iw = W - pad * 2;
+    var ih = H - pad * 2;
+
+    ctx.save();
+    _drawRoundedRect(ctx, ix, iy, iw, ih, 32);
+    ctx.clip();
+
+    if (_selfieState.sourceCanvas) {
+      var src = _selfieState.sourceCanvas;
+      var scale = Math.max(iw / src.width, ih / src.height);
+      var dw = src.width * scale;
+      var dh = src.height * scale;
+      var dx = ix + (iw - dw) / 2;
+      var dy = iy + (ih - dh) / 2;
+      ctx.drawImage(src, dx, dy, dw, dh);
+    } else {
+      var ph = ctx.createLinearGradient(ix, iy, ix + iw, iy + ih);
+      ph.addColorStop(0, "#1c0f33");
+      ph.addColorStop(1, "#4d1244");
+      ctx.fillStyle = ph;
+      ctx.fillRect(ix, iy, iw, ih);
+      ctx.fillStyle = "rgba(255,255,255,0.88)";
+      ctx.textAlign = "center";
+      ctx.font = "700 32px sans-serif";
+      ctx.fillText("Tap Camera or Choose Photo", W / 2, H / 2 - 20);
+      ctx.fillStyle = "rgba(255,255,255,0.62)";
+      ctx.font = "500 22px sans-serif";
+      ctx.fillText("to stamp your UDAAN Jaisalmer Frame", W / 2, H / 2 + 22);
+    }
+
+    // Top subtle badge inside frame
+    ctx.fillStyle = "rgba(18, 8, 32, 0.72)";
+    _drawRoundedRect(ctx, ix + 24, iy + 24, 290, 48, 24);
+    ctx.fill();
+    ctx.fillStyle = "#f5b942";
+    ctx.font = "800 20px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("✦ UDAAN : HIGH FIVE", ix + 44, iy + 55);
+
+    // Bottom dark gradient + editorial ribbon
+    var bGrad = ctx.createLinearGradient(0, iy + ih - 240, 0, iy + ih);
+    bGrad.addColorStop(0, "rgba(16, 8, 28, 0)");
+    bGrad.addColorStop(1, "rgba(16, 8, 28, 0.92)");
+    ctx.fillStyle = bGrad;
+    ctx.fillRect(ix, iy + ih - 240, iw, 240);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 38px sans-serif";
+    ctx.fillText(mName, ix + 30, iy + ih - 86);
+
+    ctx.fillStyle = "#fbbf24";
+    ctx.font = "700 23px sans-serif";
+    ctx.fillText(mZone + "  •  JAISALMER 2026", ix + 30, iy + ih - 44);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.font = "700 20px monospace";
+    ctx.fillText(mPass, ix + iw - 30, iy + ih - 44);
+    ctx.restore();
+
+    // Sync hidden base64 field whenever user selected or snapped a real photo
+    var hidden = document.getElementById("selfie-photo-data");
+    if (hidden) {
+      hidden.value = _selfieState.sourceCanvas ? canvas.toDataURL("image/jpeg", 0.9) : "";
+    }
+    var postBtn = document.getElementById("btn-post-selfie");
+    if (postBtn && _selfieState.sourceCanvas) {
+      postBtn.disabled = false;
+    }
+  };
+
+  window.udaanDownloadSelfie = function () {
+    var canvas = document.getElementById("selfie-canvas");
+    if (!canvas) return;
+    if (!_selfieState.sourceCanvas) {
+      showLiveToast("Pick a Photo First", "Tap Camera or Choose Photo above first.", "");
+      return;
+    }
+    var a = document.createElement("a");
+    a.href = canvas.toDataURL("image/jpeg", 0.92);
+    a.download = "UDAAN-HIGH-FIVE-Selfie.jpg";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  window.udaanShareSelfie = async function () {
+    var canvas = document.getElementById("selfie-canvas");
+    if (!canvas || !_selfieState.sourceCanvas) {
+      showLiveToast("Pick a Photo First", "Take a selfie or pick one from Gallery first.", "");
+      return;
+    }
+    canvas.toBlob(async function (blob) {
+      if (!blob) return;
+      var file = new File([blob], "UDAAN-HIGH-FIVE-Selfie.jpg", { type: "image/jpeg" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: "UDAAN : HIGH FIVE — Jaisalmer",
+            text: "Making memories at UDAAN : HIGH FIVE Jaisalmer!",
+          });
+          return;
+        } catch (_) {}
+      }
+      window.udaanDownloadSelfie();
+    }, "image/jpeg", 0.92);
   };
 })();

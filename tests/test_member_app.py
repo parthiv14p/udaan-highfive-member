@@ -153,8 +153,8 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertIn("UDAAN-0012", home_html)
         self.assertIn("+91 91043 14103", home_html)
 
-        # Verify Pass, Certificate, Schedule, Sponsors, Health, Manifest & Service Worker
-        for path in ("/", "/pass", "/certificate", "/schedule", "/challenge", "/stage", "/memories", "/sponsors", "/feedback", "/profile", "/health", "/manifest.webmanifest", "/service-worker.js"):
+        # Verify Pass, Certificate, Schedule, People, Explore, Sponsors, Health, Manifest & Service Worker
+        for path in ("/", "/pass", "/certificate", "/schedule", "/challenge", "/catch", "/stage", "/memories", "/people", "/explore", "/sponsors", "/feedback", "/profile", "/health", "/manifest.webmanifest", "/service-worker.js"):
             resp = client.get(path)
             status = resp.status_code
             resp.close()
@@ -170,12 +170,22 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertEqual(cert_png.mimetype, "image/png")
         self.assertTrue(cert_png.data.startswith(b"\x89PNG"))
 
-        # Live Games page renders secret PIN, Zone War & Live Trivia (no fake click-done forms)
+        # UDAAN CATCH page renders secret Catch PIN, Zone Battle Podium & Catch Dex
         ch_html = client.get("/challenge").get_data(as_text=True)
-        self.assertIn("Your Secret PIN", ch_html)
-        self.assertIn("Live Zone War", ch_html)
-        self.assertIn("Live Jaisalmer Rapid Trivia", ch_html)
+        self.assertIn("My Catch PIN", ch_html)
+        self.assertIn("Zone Battle Podium", ch_html)
+        self.assertIn("Your Catch Dex", ch_html)
         csrf = self._get_csrf(ch_html)
+
+        # People Directory never exposes raw mobile numbers or secret 4-digit PINs
+        ppl_html = client.get("/people").get_data(as_text=True)
+        self.assertIn("Aarav Shah", ppl_html)
+        self.assertNotIn("9825011223", ppl_html)
+
+        # Explore Jaisalmer spots + Sponsors
+        exp_html = client.get("/explore").get_data(as_text=True)
+        self.assertIn("Sonar Quila", exp_html)
+        self.assertIn("Sam Sand Dunes", exp_html)
 
         # Stage Polls + Q&A (voting also unlocks stage_vote milestone!)
         st_html = client.get("/stage").get_data(as_text=True)
@@ -557,7 +567,8 @@ class MemberAppTestCase(unittest.TestCase):
         # 4. Memory like JSON
         client.post(
             "/memories",
-            data={"_csrf": csrf, "caption": "Smooth iOS photo!"},
+            data={"_csrf": csrf, "caption": "Smooth iOS photo!", "photo": (self._make_jpeg_bytes((180, 60, 120)), "smooth.jpg")},
+            content_type="multipart/form-data",
             follow_redirects=True,
         )
         m_html = client.get("/memories").get_data(as_text=True)
@@ -620,26 +631,35 @@ class MemberAppTestCase(unittest.TestCase):
         priya_pin = priya_acc["game_pin"]
         self.assertEqual(len(priya_pin), 4)
 
-        # Also create Zone 2 delegate ("Rohan Nair") so two Zones battle + finish all 5 milestones organically!
+        # Also create 2 more delegates ("Kabir", "Nisha") + Zone 2 delegate ("Rohan Nair") so Rohan catches 3 delegates and unlocks HIGH FIVE FINISHER!
         client_org.post(
             "/manage",
             data={
                 "_csrf": csrf_o,
                 "kind": "roster_csv",
-                "roster_csv": "Phone,Name,Slab,Zone,Food,Home Club,Payment Status,ID\n9822200333,Rohan Nair,Early Bird,Zone 2,Regular,Rotaract Surat,Paid,UDAAN-0091\n",
+                "roster_csv": (
+                    "Phone,Name,Slab,Zone,Food,Home Club,Payment Status,ID\n"
+                    "9822200333,Rohan Nair,Early Bird,Zone 2,Regular,Rotaract Surat,Paid,UDAAN-0091\n"
+                    "9833300444,Nisha Patel,VIP Pass,Zone 1,Jain,Rotaract Baroda,Paid,UDAAN-0092\n"
+                    "9844400555,Kabir Mehta,Early Bird,Zone 2,Regular,Rotaract Anand,Paid,UDAAN-0093\n"
+                ),
             },
             follow_redirects=True,
         )
-        c_rohan = self.app.test_client()
-        r_rl = c_rohan.get("/login")
-        csrf_r = self._get_csrf(r_rl.get_data(as_text=True))
-        c_rohan.post("/login", data={"_csrf": csrf_r, "action": "check_phone", "phone": "9822200333"})
-        c_rohan.post(
-            "/login",
-            data={"_csrf": csrf_r, "action": "create_password", "phone": "9822200333", "password": "rohan@123", "confirm_password": "rohan@123"},
-            follow_redirects=True,
-        )
-        r_g = c_rohan.get("/games")
+        for ph_i, nm_i, pw_i in (("9822200333", "Rohan", "rohan@123"), ("9833300444", "Nisha", "nisha@123"), ("9844400555", "Kabir", "kabir@123")):
+            ci = self.app.test_client()
+            ri = ci.get("/login")
+            ci_csrf = self._get_csrf(ri.get_data(as_text=True))
+            ci.post("/login", data={"_csrf": ci_csrf, "action": "check_phone", "phone": ph_i})
+            ci.post(
+                "/login",
+                data={"_csrf": ci_csrf, "action": "create_password", "phone": ph_i, "password": pw_i, "confirm_password": pw_i},
+                follow_redirects=True,
+            )
+            if ph_i == "9822200333":
+                c_rohan = ci
+
+        r_g = c_rohan.get("/catch")
         csrf_r = self._get_csrf(r_g.get_data(as_text=True))
         ajax_r = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}
 
@@ -652,7 +672,7 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertEqual(bad_pin.status_code, 400)
         self.assertFalse(bad_pin.get_json()["ok"])
 
-        # Real Cross-Zone High-Five Connect (Rohan Zone 2 <-> Priya Zone 3) -> +40 pts to BOTH!
+        # Catch #1: Rohan (Zone 2) catches Priya (OG Gang, Zone 3) -> Epic +75 XP Cross-Zone!
         ok_conn = c_rohan.post(
             "/games/connect",
             json={"_csrf": csrf_r, "partner_code": "0088", "partner_pin": priya_pin},
@@ -662,20 +682,65 @@ class MemberAppTestCase(unittest.TestCase):
         cjson = ok_conn.get_json()
         self.assertTrue(cjson["ok"])
         self.assertTrue(cjson["is_cross_zone"])
-        self.assertEqual(cjson["points_earned"], 40)
+        self.assertEqual(cjson["rarity"], "Epic")
+        self.assertEqual(cjson["points_earned"], 75)
 
         # Duplicate pair rejected (even from Priya's side!)
         g_priya = c_priya.get("/games")
         csrf_p2 = self._get_csrf(g_priya.get_data(as_text=True))
         with db_conn() as con:
             rohan_pin = con.execute("SELECT game_pin FROM mc_accounts WHERE phone_digits='9822200333'").fetchone()["game_pin"]
+            nisha_pin = con.execute("SELECT game_pin FROM mc_accounts WHERE phone_digits='9833300444'").fetchone()["game_pin"]
+            kabir_pin = con.execute("SELECT game_pin FROM mc_accounts WHERE phone_digits='9844400555'").fetchone()["game_pin"]
         dup_conn = c_priya.post(
             "/games/connect",
             json={"_csrf": csrf_p2, "partner_code": "UDAAN-0091", "partner_pin": rohan_pin},
             headers=ajax_r,
         )
         self.assertEqual(dup_conn.status_code, 400)
-        self.assertIn("already High-Five connected", dup_conn.get_json()["error"])
+        self.assertIn("Already in your Dex!", dup_conn.get_json()["error"])
+
+        # Catch #2: Nisha (VIP Pass, Zone 1) -> Legendary +100 XP!
+        nisha_conn = c_rohan.post(
+            "/games/connect",
+            json={"_csrf": csrf_r, "partner_code": "UDAAN-0092", "partner_pin": nisha_pin},
+            headers=ajax_r,
+        )
+        self.assertEqual(nisha_conn.status_code, 200)
+        self.assertEqual(nisha_conn.get_json()["rarity"], "Legendary")
+        self.assertEqual(nisha_conn.get_json()["points_earned"], 100)
+
+        # Catch #3: Kabir (Early Bird, Zone 2 same zone) -> Common +25 XP + unlocks catch_3 milestone!
+        kabir_conn = c_rohan.post(
+            "/games/connect",
+            json={"_csrf": csrf_r, "partner_code": "UDAAN-0093", "partner_pin": kabir_pin},
+            headers=ajax_r,
+        )
+        self.assertEqual(kabir_conn.status_code, 200)
+        self.assertEqual(kabir_conn.get_json()["rarity"], "Common")
+        self.assertEqual(kabir_conn.get_json()["points_earned"], 25)
+        self.assertEqual(kabir_conn.get_json()["caught_count"], 3)
+
+        # Verify People Directory search & Caught indicator + Privacy
+        rohan_ppl = c_rohan.get("/people?q=Priya").get_data(as_text=True)
+        self.assertIn("Priya Verma", rohan_ppl)
+        self.assertIn("Caught", rohan_ppl)
+        self.assertNotIn("9811100222", rohan_ppl)
+
+        # Selfie Frame base64 image upload on /memories
+        import base64
+        b64_jpg = "data:image/jpeg;base64," + base64.b64encode(self._make_jpeg_bytes((220, 90, 130)).getvalue()).decode("ascii")
+        r_selfie = c_rohan.post(
+            "/memories",
+            data={"_csrf": csrf_r, "caption": "Selfie Frame at Sam Dunes!", "photo_data": b64_jpg},
+            follow_redirects=True,
+        )
+        self.assertEqual(r_selfie.status_code, 200)
+        self.assertIn("Selfie Frame at Sam Dunes!", r_selfie.get_data(as_text=True))
+
+        # Explore Jaisalmer spots marks stage_vote milestone -> all 5 milestones unlocked!
+        exp_r = c_rohan.get("/explore")
+        self.assertEqual(exp_r.status_code, 200)
 
         # Rohan plays Live Trivia (correctly picks option 0 -> +150 pts; 2nd attempt rejected 409!)
         g_html = c_rohan.get("/games").get_data(as_text=True)
@@ -690,19 +755,13 @@ class MemberAppTestCase(unittest.TestCase):
         tr_dup = c_rohan.post(f"/games/trivia/{qid}/answer", json={"_csrf": csrf_r, "option_idx": 1}, headers=ajax_r)
         self.assertEqual(tr_dup.status_code, 409)
 
-        # Rohan votes in Stage Poll & posts to Memory Wall -> all 5 real milestones complete -> HIGH FIVE FINISHER unlocked!
-        st_html = c_rohan.get("/stage").get_data(as_text=True)
-        pid = re.search(r'action="/polls/(\d+)/vote"', st_html).group(1)
-        c_rohan.post(f"/polls/{pid}/vote", json={"_csrf": csrf_r, "option_idx": 0}, headers=ajax_r)
-        c_rohan.post("/memories", data={"_csrf": csrf_r, "caption": "Real connections at UDAAN!"}, follow_redirects=True)
-
         cert_html = c_rohan.get("/certificate").get_data(as_text=True)
         self.assertIn("HIGH FIVE FINISHER", cert_html)
 
         # Live Zone War & Leaderboard JSON reflects real scores
         state_json = c_rohan.get("/api/games/state").get_json()
         self.assertTrue(state_json["ok"])
-        self.assertGreaterEqual(state_json["my_points"], 190)
+        self.assertGreaterEqual(state_json["my_points"], 350)
         zones_map = {z["zone"]: z["total_pts"] for z in state_json["zone_wars"]}
         self.assertIn("Zone 2", zones_map)
         self.assertIn("Zone 3", zones_map)

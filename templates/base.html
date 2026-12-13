@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=7) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=8) }}" />
   {% block extra_head %}{% endblock %}
 </head>
 <body data-csrf="{{ csrf }}" data-latest-alert-id="{{ latest_alert_id or 0 }}">
@@ -27,27 +27,28 @@
         <img src="{{ url_for('static', filename='icons/udaan-192.png') }}" alt="UDAAN High Five" />
         <div class="brand-text">
           <span class="brand-title">{{ cfg.event_title or 'UDAAN : HIGH FIVE' }}</span>
-          <span class="brand-sub">{{ cfg.event_subtitle or 'Jaisalmer Golden City Conference' }}</span>
+          <span class="brand-sub">{{ cfg.event_dates or 'Jaisalmer Golden City' }}</span>
         </div>
       </a>
 
       <nav class="desktop-nav" aria-label="Member navigation">
         <a class="nav-pill {% if ep == 'member.home' %}active{% endif %}" href="{{ url_for('member.home') }}">Home</a>
-        <a class="nav-pill {% if ep == 'member.schedule' %}active{% endif %}" href="{{ url_for('member.schedule') }}">Itinerary</a>
-        <a class="nav-pill {% if ep == 'member.digital_pass' %}active{% endif %}" href="{{ url_for('member.digital_pass') }}">My Pass</a>
-        <a class="nav-pill {% if ep == 'member.alerts' %}active{% endif %}" href="{{ url_for('member.alerts') }}">
-          Alerts{% if alerts_count %}<span class="bell-count">{{ alerts_count }}</span>{% endif %}
-        </a>
-        <a class="nav-pill {% if ep == 'member.challenge' %}active{% endif %}" href="{{ url_for('member.challenge') }}">Live Games</a>
-        <a class="nav-pill {% if ep == 'member.stage' %}active{% endif %}" href="{{ url_for('member.stage') }}">Stage</a>
+        <a class="nav-pill {% if ep == 'member.schedule' %}active{% endif %}" href="{{ url_for('member.schedule') }}">Schedule</a>
+        <a class="nav-pill {% if ep == 'member.challenge' %}active{% endif %}" href="{{ url_for('member.challenge') }}">Catch</a>
         <a class="nav-pill {% if ep == 'member.memories' %}active{% endif %}" href="{{ url_for('member.memories') }}">Photos</a>
-        <a class="nav-pill {% if ep == 'member.sponsors' %}active{% endif %}" href="{{ url_for('member.sponsors') }}">Offers</a>
+        <a class="nav-pill {% if ep == 'member.people' %}active{% endif %}" href="{{ url_for('member.people') }}">People</a>
+        <a class="nav-pill {% if ep == 'member.sponsors' %}active{% endif %}" href="{{ url_for('member.sponsors') }}">Jaisalmer</a>
+        <a class="nav-pill {% if ep == 'member.stage' %}active{% endif %}" href="{{ url_for('member.stage') }}">Stage</a>
         <a class="nav-pill {% if ep == 'member.certificate' %}active{% endif %}" href="{{ url_for('member.certificate') }}">Certificate</a>
       </nav>
 
       <div class="topbar-actions">
+        <a class="icon-dot-btn" href="{{ url_for('member.alerts') }}" title="Phone Alerts" aria-label="Phone Alerts">
+          &#128276;{% if alerts_count %}<span class="icon-dot-badge">{{ alerts_count }}</span>{% endif %}
+        </a>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('member.digital_pass') }}">&#127915; Pass</a>
         {% if is_organizer %}
-        <a class="btn btn-outline btn-sm" href="{{ url_for('member.manage') }}">Studio</a>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('member.manage') }}">Studio</a>
         {% endif %}
         <a class="avatar-pill" href="{{ url_for('member.profile') }}" title="My Profile">
           <span class="avatar-circle">
@@ -82,51 +83,47 @@
 
   {% if member %}
   {% set ep = request.endpoint or '' %}
-  <nav class="mobile-bottom-nav" aria-label="Quick navigation">
+  <nav class="mobile-bottom-nav mobile-bottom-nav-4" aria-label="Quick navigation">
     <a class="mobile-tab {% if ep == 'member.home' %}active{% endif %}" href="{{ url_for('member.home') }}">
       <span class="mobile-tab-ico">&#127968;</span>
       <span>Home</span>
     </a>
     <a class="mobile-tab {% if ep == 'member.schedule' %}active{% endif %}" href="{{ url_for('member.schedule') }}">
       <span class="mobile-tab-ico">&#128197;</span>
-      <span>Itinerary</span>
+      <span>Schedule</span>
     </a>
-    <a class="mobile-tab {% if ep == 'member.digital_pass' %}active{% endif %}" href="{{ url_for('member.digital_pass') }}">
-      <span class="mobile-tab-ico">&#127915;</span>
-      <span>My Pass</span>
+    <a class="mobile-tab {% if ep == 'member.challenge' %}active{% endif %}" href="{{ url_for('member.challenge') }}">
+      <span class="mobile-tab-ico">&#9889;</span>
+      <span>Catch</span>
     </a>
-    <a class="mobile-tab {% if ep == 'member.alerts' %}active{% endif %}" href="{{ url_for('member.alerts') }}">
-      <span class="mobile-tab-ico">&#128276;</span>
-      <span>Alerts{% if alerts_count %} ({{ alerts_count }}){% endif %}</span>
+    <a class="mobile-tab {% if ep == 'member.memories' %}active{% endif %}" href="{{ url_for('member.memories') }}">
+      <span class="mobile-tab-ico">&#128248;</span>
+      <span>Photos</span>
     </a>
-    <button type="button" class="mobile-tab {% if ep in ['member.challenge', 'member.stage', 'member.memories', 'member.sponsors', 'member.certificate', 'member.feedback', 'member.profile', 'member.manage'] %}active{% endif %}" onclick="udaanToggleMore(true)">
-      <span class="mobile-tab-ico">&#10024;</span>
-      <span>More</span>
-    </button>
   </nav>
 
-  <div id="more-sheet-backdrop" class="more-sheet-backdrop" onclick="if (event.target === this) udaanToggleMore(false)">
-    <div id="more-sheet" class="more-sheet">
-      <div class="sheet-grabber" aria-hidden="true"></div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <div>
-          <strong style="font-size:16px;">More Features</strong>
-          <div class="muted" style="font-size:12px;">{{ member.pass_code }} &middot; {{ member.slab_name }}</div>
-        </div>
-        <button type="button" class="btn btn-outline btn-sm" onclick="udaanToggleMore(false)">Close</button>
+  <!-- Pokémon-Style GOTCHA Capture Modal -->
+  <div id="capture-modal" class="capture-modal" onclick="if (event.target === this) udaanCloseCaptureModal()">
+    <div class="capture-box">
+      <div style="font-size:12px;font-weight:800;letter-spacing:0.14em;text-transform:uppercase;color:#fbbf24;margin-bottom:8px;">
+        &#10024; GOTCHA! NEW CATCH &#10024;
       </div>
-      <div class="more-sheet-grid">
-        <a class="quick-tile" href="{{ url_for('member.challenge') }}"><span class="tile-icon">&#127918;</span><div><div class="tile-title">Live Games &amp; Ranks</div><div class="tile-sub">PIN Connect &amp; Rapid Trivia</div></div></a>
-        <a class="quick-tile" href="{{ url_for('member.stage') }}"><span class="tile-icon">&#127908;</span><div><div class="tile-title">Stage Polls &amp; Q&amp;A</div><div class="tile-sub">Vote &amp; ask speakers</div></div></a>
-        <a class="quick-tile" href="{{ url_for('member.memories') }}"><span class="tile-icon">&#128248;</span><div><div class="tile-title">Photo Wall</div><div class="tile-sub">Upload &amp; HD Vault</div></div></a>
-        <a class="quick-tile" href="{{ url_for('member.sponsors') }}"><span class="tile-icon">&#129309;</span><div><div class="tile-title">Partner Offers</div><div class="tile-sub">Sponsors &amp; booths</div></div></a>
-        <a class="quick-tile" href="{{ url_for('member.certificate') }}"><span class="tile-icon">&#127942;</span><div><div class="tile-title">My Certificate</div><div class="tile-sub">Download PNG</div></div></a>
-        <a class="quick-tile" href="{{ url_for('member.feedback') }}"><span class="tile-icon">&#11088;</span><div><div class="tile-title">Rate Conference</div><div class="tile-sub">Quick 1-min feedback</div></div></a>
-        <a class="quick-tile" href="{{ url_for('member.profile') }}"><span class="tile-icon">&#128100;</span><div><div class="tile-title">My Profile</div><div class="tile-sub">Photo &amp; password</div></div></a>
-        {% if is_organizer %}
-        <a class="quick-tile" href="{{ url_for('member.manage') }}"><span class="tile-icon">&#9881;</span><div><div class="tile-title">Host Studio</div><div class="tile-sub">Send alerts &amp; edit</div></div></a>
-        {% endif %}
-        <a class="quick-tile" href="{{ url_for('member.logout') }}"><span class="tile-icon">&#128682;</span><div><div class="tile-title">Sign Out</div><div class="tile-sub">Switch account</div></div></a>
+      <div style="margin-bottom:12px;">
+        <span id="capture-rarity-pill" class="rarity-pill common">&#10022; COMMON &#10022;</span>
+      </div>
+      <div id="capture-avatar" class="avatar" style="width:76px;height:76px;font-size:26px;margin:0 auto 12px;border:3px solid #fbbf24;background:linear-gradient(135deg,#c81e6a,#f5b942);color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;">
+        U5
+      </div>
+      <h2 id="capture-name" class="font-display" style="margin:0 0 4px;font-size:24px;color:#fff;">Delegate Caught!</h2>
+      <div id="capture-meta" style="font-size:13px;color:rgba(255,255,255,0.78);margin-bottom:4px;">Zone &middot; Member</div>
+      <div id="capture-club" style="font-size:12.5px;color:rgba(255,255,255,0.68);margin-bottom:14px;"></div>
+      <div id="capture-xp" class="mono" style="display:inline-block;padding:7px 16px;border-radius:999px;background:rgba(245,185,66,0.22);border:1px solid rgba(245,185,66,0.6);color:#fef08a;font-size:16px;font-weight:800;margin-bottom:10px;">
+        +50 XP
+      </div>
+      <div id="capture-rank-line" style="font-size:12.5px;color:rgba(255,255,255,0.78);margin-bottom:16px;"></div>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+        <a id="capture-ig" href="#" target="_blank" rel="noopener" class="btn btn-gold btn-sm" style="display:none;">@instagram</a>
+        <button type="button" class="btn btn-primary btn-sm" onclick="udaanCloseCaptureModal()">Awesome! Keep Catching</button>
       </div>
     </div>
   </div>
@@ -138,7 +135,7 @@
     <div id="photo-lightbox-caption" style="color:rgba(255,255,255,0.88);font-size:13.5px;margin-top:12px;text-align:center;max-width:540px;"></div>
   </div>
 
-  <script src="{{ url_for('static', filename='js/app.js', v=7) }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v=8) }}"></script>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

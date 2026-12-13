@@ -47,6 +47,7 @@ from .services import (
     lookup_hub_registration,
     render_certificate_png,
     render_member_pass_png,
+    save_base64_image,
     save_image_upload,
     sync_sponsors_from_hub,
 )
@@ -475,6 +476,19 @@ def home():
         ).fetchone()["n"]
         memories_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_memories").fetchone()["n"]
         polls_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_polls WHERE is_active = 1").fetchone()["n"]
+        caught_cnt = int(
+            con.execute(
+                "SELECT COUNT(*) AS n FROM mc_connections WHERE from_phone = ? OR to_phone = ?",
+                (m["phone_digits"], m["phone_digits"]),
+            ).fetchone()["n"]
+            or 0
+        )
+        photo_rows = [
+            dict(r)
+            for r in con.execute(
+                "SELECT id, author_name, author_zone, caption, photo_file, likes FROM mc_memories WHERE COALESCE(photo_file, '') != '' ORDER BY id DESC LIMIT 4"
+            ).fetchall()
+        ]
         recent_alerts = [
             dict(r)
             for r in con.execute("SELECT * FROM mc_notifications WHERE status = 'sent' ORDER BY id DESC LIMIT 3").fetchall()
@@ -483,6 +497,9 @@ def home():
             dict(r)
             for r in con.execute("SELECT * FROM mc_notifications WHERE status = 'scheduled' ORDER BY scheduled_for ASC, id ASC LIMIT 3").fetchall()
         ]
+
+    for pr in photo_rows:
+        pr["photo_url"] = url_for("member.media_file", filename=pr["photo_file"]) if pr.get("photo_file") else ""
 
     spotlight = next((s for s in all_sched if s["status_tag"] == "now"), None)
     if not spotlight:
@@ -496,6 +513,8 @@ def home():
         "home.html",
         schedule=all_sched[:4],
         spotlight=spotlight,
+        photo_rows=photo_rows,
+        caught_cnt=caught_cnt,
         recent_alerts=recent_alerts,
         upcoming_alerts=upcoming_alerts,
         challenge_total=int(challenges or 5),
@@ -719,6 +738,32 @@ def api_alerts_poll():
     return jsonify({"ok": True, "latest_id": int(mx_row["mx"] or 0), "new_alerts": rows})
 
 
+def _trainer_rank(pts: int) -> tuple[int, str]:
+    if pts >= 500:
+        return 4, "High-Five Legend"
+    if pts >= 250:
+        return 3, "Zone Ranger"
+    if pts >= 100:
+        return 2, "Desert Explorer"
+    return 1, "Rookie Catcher"
+
+
+def _compute_catch_rarity(target: dict[str, Any], my_zone: str, target_zone: str) -> tuple[str, int, bool]:
+    z1 = (my_zone or "").strip()
+    z2 = (target_zone or "").strip()
+    cross_zone = bool(
+        z1 and z2 and z1.lower() != z2.lower() and z1 not in ("Unassigned", "All Zones") and z2 not in ("Unassigned", "All Zones")
+    )
+    slab_low = str(target.get("slab_name") or "").lower()
+    if target.get("phone_digits") == ADMIN_ACCOUNT_KEY or "vip" in slab_low or "host" in slab_low or "bod" in slab_low:
+        return "Legendary", 100, cross_zone
+    if "og" in slab_low or "couple" in slab_low:
+        return "Epic", 75, cross_zone
+    if cross_zone:
+        return "Rare", 50, True
+    return "Common", 25, False
+
+
 def _build_games_snapshot(m: dict[str, Any]) -> dict[str, Any]:
     my_phone = m["phone_digits"]
     with db_conn() as con:
@@ -731,6 +776,11 @@ def _build_games_snapshot(m: dict[str, Any]) -> dict[str, Any]:
             "SELECT task_key, completed_at, note FROM mc_member_progress WHERE phone_digits = ?",
             (my_phone,),
         ).fetchall()
+
+        all_accounts = {
+            r["phone_digits"]: dict(r)
+            for r in con.execute("SELECT phone_digits, full_name, pass_code, slab_name, zone, home_club, bio, instagram_handle, avatar_file FROM mc_accounts").fetchall()
+        }
 
         zone_wars = [
             {
@@ -781,6 +831,48 @@ def _build_games_snapshot(m: dict[str, Any]) -> dict[str, Any]:
             for r in con.execute("SELECT * FROM mc_trivia_answers WHERE phone_digits = ?", (my_phone,)).fetchall()
         }
 
+    caught_phones: set[str] = set()
+    caught_cards: list[dict[str, Any]] = []
+    for mc in my_conns:
+        f_phone = mc["to_phone"] if mc["from_phone"] == my_phone else mc["from_phone"]
+        caught_phones.add(f_phone)
+        f_acc = all_accounts.get(f_phone, {})
+        fname = mc["to_name"] if mc["from_phone"] == my_phone else mc["from_name"]
+        fzone = mc["to_zone"] if mc["from_phone"] == my_phone else mc["from_zone"]
+        pts_p = [p for p in str(fname or "U").split() if p]
+        initials = ((pts_p[0][0] + pts_p[1][0]) if len(pts_p) >= 2 else (pts_p[0][:2] if pts_p else "U")).upper()
+        caught_cards.append(
+            {
+                "full_name": fname,
+                "zone": fzone or "Delegate",
+                "pass_code": f_acc.get("pass_code") or "UDAAN",
+                "slab_name": f_acc.get("slab_name") or "Member",
+                "home_club": f_acc.get("home_club") or "",
+                "instagram_handle": f_acc.get("instagram_handle") or "",
+                "avatar_url": url_for("member.media_file", filename=f_acc["avatar_file"]) if f_acc.get("avatar_file") else "",
+                "initials": initials,
+                "rarity": mc.get("rarity") or ("Rare" if mc.get("is_cross_zone") else "Common"),
+                "points_awarded": int(mc.get("points_awarded") or 25),
+            }
+        )
+
+    # Wild uncaught delegates appearing as silhouettes on Radar
+    wild_silhouettes: list[dict[str, Any]] = []
+    for ph, acc in all_accounts.items():
+        if ph == my_phone or ph in caught_phones:
+            continue
+        rarity, xp_val, _ = _compute_catch_rarity(acc, m.get("zone") or "", acc.get("zone") or "")
+        wild_silhouettes.append(
+            {
+                "hint_code": acc.get("pass_code") or "UDAAN",
+                "zone": acc.get("zone") or "Delegate",
+                "slab_name": acc.get("slab_name") or "Member",
+                "rarity": rarity,
+                "xp_val": xp_val,
+            }
+        )
+    wild_silhouettes = wild_silhouettes[:6]
+
     done_map = {r["task_key"]: dict(r) for r in prog_rows}
     for t in tasks:
         t["completed"] = t["task_key"] in done_map
@@ -807,9 +899,12 @@ def _build_games_snapshot(m: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
+    lvl, rank_title = _trainer_rank(my_points)
     return {
         "my_points": my_points,
         "my_pin": my_pin,
+        "trainer_level": lvl,
+        "trainer_rank": rank_title,
         "tasks": tasks,
         "done_cnt": done_cnt,
         "total_cnt": len(tasks),
@@ -817,18 +912,21 @@ def _build_games_snapshot(m: dict[str, Any]) -> dict[str, Any]:
         "leaderboard": leaderboard,
         "recent_conns": recent_conns,
         "my_conns": my_conns,
+        "caught_cards": caught_cards,
+        "wild_silhouettes": wild_silhouettes,
         "trivia_list": trivia_list,
     }
 
 
 @bp.get("/challenge")
 @bp.get("/games")
+@bp.get("/catch")
 @member_required
 def challenge():
     m = _current_member()
     assert m is not None
     snap = _build_games_snapshot(m)
-    prefill_code = request.args.get("connect", "").strip()
+    prefill_code = (request.args.get("connect") or request.args.get("target") or "").strip()
     return render_template("challenge.html", prefill_code=prefill_code, **snap)
 
 
@@ -842,6 +940,8 @@ def api_games_state():
         {
             "ok": True,
             "my_points": snap["my_points"],
+            "trainer_level": snap["trainer_level"],
+            "trainer_rank": snap["trainer_rank"],
             "zone_wars": snap["zone_wars"],
             "leaderboard": snap["leaderboard"],
             "recent_conns": snap["recent_conns"][:8],
@@ -869,7 +969,7 @@ def games_connect():
         return redirect(url_for("member.challenge"))
 
     if not raw_code or len(clean_pin) != 4:
-        return _err("Enter your friend's Pass ID (or phone digits) and their 4-digit Game PIN.")
+        return _err("Enter your friend's Pass ID (or phone digits) and their 4-digit Catch PIN.")
 
     with db_conn() as con:
         candidates = [dict(r) for r in con.execute("SELECT * FROM mc_accounts WHERE phone_digits != ?", (m["phone_digits"],)).fetchall()]
@@ -889,43 +989,51 @@ def games_connect():
                 break
 
         if not target:
-            # Check if user accidentally entered their own details
             my_pin = str(m.get("game_pin") or "")
             my_pass = str(m.get("pass_code") or "").upper()
             if clean_pin == my_pin and (raw_code.upper() == my_pass or (code_digits and m["phone_digits"].endswith(code_digits))):
-                return _err("You cannot connect with yourself — meet another delegate at the event!")
-            return _err("Pass ID or 4-digit Game PIN did not match. Ask your friend to check their Live Game Card!")
+                return _err("You cannot catch yourself — meet another delegate at the event!")
+            return _err("Pass ID or 4-digit Catch PIN did not match. Ask your friend to show their UDAAN Catch Card!")
 
         p1, p2 = sorted([m["phone_digits"], target["phone_digits"]])
         pair_key = f"{p1}:{p2}"
         already = con.execute("SELECT 1 FROM mc_connections WHERE pair_key = ?", (pair_key,)).fetchone()
         if already:
-            return _err(f"You already High-Five connected with {target['full_name']}! Meet someone new for points.")
+            return _err(f"Already in your Dex! You already caught {target['full_name']}.")
 
         z1 = (m.get("zone") or "").strip()
         z2 = (target.get("zone") or "").strip()
-        cross_zone = bool(
-            z1 and z2 and z1.lower() != z2.lower() and z1 not in ("Unassigned", "All Zones") and z2 not in ("Unassigned", "All Zones")
-        )
-        pts = 40 if cross_zone else 20
+        rarity, pts, cross_zone = _compute_catch_rarity(target, z1, z2)
         ts = datetime.now().isoformat(timespec="seconds")
 
         con.execute(
             """
-            INSERT INTO mc_connections(pair_key, from_phone, from_name, from_zone, to_phone, to_name, to_zone, is_cross_zone, points_awarded, created_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO mc_connections(pair_key, from_phone, from_name, from_zone, to_phone, to_name, to_zone, is_cross_zone, rarity, points_awarded, created_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (pair_key, m["phone_digits"], m["full_name"], z1, target["phone_digits"], target["full_name"], z2, 1 if cross_zone else 0, pts, ts),
+            (pair_key, m["phone_digits"], m["full_name"], z1, target["phone_digits"], target["full_name"], z2, 1 if cross_zone else 0, rarity, pts, ts),
         )
         con.execute("UPDATE mc_accounts SET points = COALESCE(points, 0) + ? WHERE phone_digits IN (?, ?)", (pts, m["phone_digits"], target["phone_digits"]))
 
-        _credit_milestone(con, m["phone_digits"], "connect_1", f"Connected with {target['full_name']}")
-        _credit_milestone(con, target["phone_digits"], "connect_1", f"Connected with {m['full_name']}")
+        _credit_milestone(con, m["phone_digits"], "connect_1", f"Caught {target['full_name']}")
+        _credit_milestone(con, target["phone_digits"], "connect_1", f"Caught {m['full_name']}")
         if cross_zone:
-            _credit_milestone(con, m["phone_digits"], "cross_zone", f"Cross-Zone match with {target['full_name']} ({z2})")
-            _credit_milestone(con, target["phone_digits"], "cross_zone", f"Cross-Zone match with {m['full_name']} ({z1})")
+            _credit_milestone(con, m["phone_digits"], "cross_zone", f"Zone Jumper with {target['full_name']} ({z2})")
+            _credit_milestone(con, target["phone_digits"], "cross_zone", f"Zone Jumper with {m['full_name']} ({z1})")
+
+        my_caught_cnt = 0
+        for ph_chk in (m["phone_digits"], target["phone_digits"]):
+            cnt_c = int(con.execute("SELECT COUNT(*) AS n FROM mc_connections WHERE from_phone = ? OR to_phone = ?", (ph_chk, ph_chk)).fetchone()["n"] or 0)
+            if ph_chk == m["phone_digits"]:
+                my_caught_cnt = cnt_c
+            if cnt_c >= 3:
+                _credit_milestone(con, ph_chk, "catch_3", f"Caught {cnt_c} delegates")
 
         new_pts = int(con.execute("SELECT points FROM mc_accounts WHERE phone_digits = ?", (m["phone_digits"],)).fetchone()["points"] or 0)
+
+    t_parts = [p for p in str(target.get("full_name") or "U").split() if p]
+    t_init = ((t_parts[0][0] + t_parts[1][0]) if len(t_parts) >= 2 else (t_parts[0][:2] if t_parts else "U")).upper()
+    lvl, rank_title = _trainer_rank(new_pts)
 
     if _is_json():
         return jsonify(
@@ -933,13 +1041,24 @@ def games_connect():
                 "ok": True,
                 "partner_name": target["full_name"],
                 "partner_zone": target.get("zone") or "Delegate",
+                "partner_club": target.get("home_club") or "",
+                "partner_slab": target.get("slab_name") or "Member",
+                "partner_ig": target.get("instagram_handle") or "",
+                "partner_bio": target.get("bio") or "",
+                "partner_avatar": url_for("member.media_file", filename=target["avatar_file"]) if target.get("avatar_file") else "",
+                "partner_initials": t_init,
+                "partner_pass": target.get("pass_code") or "UDAAN",
+                "rarity": rarity,
+                "caught_count": my_caught_cnt,
                 "is_cross_zone": cross_zone,
                 "points_earned": pts,
                 "my_points": new_pts,
+                "trainer_level": lvl,
+                "trainer_rank": rank_title,
             }
         )
     flash(
-        f"High-Five Connected with {target['full_name']}! +{pts} pts" + (" (Cross-Zone Bonus!)" if cross_zone else ""),
+        f"GOTCHA! Caught {target['full_name']} [{rarity}] · +{pts} XP!",
         "success",
     )
     return redirect(url_for("member.challenge"))
@@ -1227,8 +1346,15 @@ def memories():
     if request.method == "POST":
         caption = request.form.get("caption", "").strip()[:220]
         photo = request.files.get("photo")
+        photo_data = request.form.get("photo_data", "").strip()
         saved_photo = None
-        if photo and getattr(photo, "filename", ""):
+        if photo_data:
+            try:
+                saved_photo = save_base64_image(photo_data, max_dim=1280)
+            except ValueError as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("member.memories"))
+        elif photo and getattr(photo, "filename", ""):
             try:
                 saved_photo = save_image_upload(photo, max_dim=1280, square_crop=False)
             except ValueError as exc:
@@ -1294,11 +1420,72 @@ def memory_like(mid: int):
     return redirect(url_for("member.memories"))
 
 
+@bp.get("/people")
+@bp.get("/delegates")
+@member_required
+def people():
+    m = _current_member()
+    assert m is not None
+    q = request.args.get("q", "").strip().lower()
+    active_zone = request.args.get("zone", "").strip()
+    with db_conn() as con:
+        rows = [
+            dict(r)
+            for r in con.execute(
+                "SELECT phone_digits, pass_code, full_name, slab_name, zone, home_club, bio, instagram_handle, avatar_file, COALESCE(points, 0) AS points FROM mc_accounts ORDER BY COALESCE(points, 0) DESC, full_name ASC"
+            ).fetchall()
+        ]
+        my_conns = con.execute(
+            "SELECT from_phone, to_phone FROM mc_connections WHERE from_phone = ? OR to_phone = ?",
+            (m["phone_digits"], m["phone_digits"]),
+        ).fetchall()
+
+    caught_set = set()
+    for c in my_conns:
+        caught_set.add(c["to_phone"] if c["from_phone"] == m["phone_digits"] else c["from_phone"])
+
+    zones: list[str] = []
+    people_list: list[dict[str, Any]] = []
+    for r in rows:
+        z = str(r.get("zone") or "Delegate").strip()
+        if z and z not in zones and z != "All Zones":
+            zones.append(z)
+        if active_zone and z.lower() != active_zone.lower():
+            continue
+        if q:
+            hay = f"{r.get('full_name','')} {r.get('home_club','')} {z} {r.get('instagram_handle','')} {r.get('bio','')}".lower()
+            if q not in hay:
+                continue
+        parts = [p for p in str(r.get("full_name") or "U").split() if p]
+        initials = ((parts[0][0] + parts[1][0]) if len(parts) >= 2 else (parts[0][:2] if parts else "U")).upper()
+        people_list.append(
+            {
+                "pass_code": r.get("pass_code") or "UDAAN",
+                "full_name": r.get("full_name"),
+                "slab_name": r.get("slab_name") or "Member",
+                "zone": z,
+                "home_club": r.get("home_club") or "",
+                "bio": r.get("bio") or "",
+                "instagram_handle": r.get("instagram_handle") or "",
+                "avatar_url": url_for("member.media_file", filename=r["avatar_file"]) if r.get("avatar_file") else "",
+                "initials": initials,
+                "points": int(r.get("points") or 0),
+                "is_me": r["phone_digits"] == m["phone_digits"],
+                "is_caught": r["phone_digits"] in caught_set,
+            }
+        )
+    return render_template("people.html", people=people_list, zones=zones, active_zone=active_zone, q=request.args.get("q", ""))
+
+
+@bp.get("/explore")
 @bp.get("/sponsors")
 @member_required
 def sponsors():
+    m = _current_member()
+    assert m is not None
     with db_conn() as con:
         custom = [dict(r) for r in con.execute("SELECT * FROM mc_sponsors ORDER BY sort_order, id DESC").fetchall()]
+        _credit_milestone(con, m["phone_digits"], "stage_vote", "Explored Jaisalmer & Sponsors")
     for s in custom:
         s["logo_url"] = url_for("member.media_file", filename=s["logo_file"]) if s.get("logo_file") else ""
 
@@ -1318,7 +1505,12 @@ def sponsors():
                     "logo_url": "",
                 }
             )
-    return render_template("sponsors.html", sponsors=custom)
+    jaisalmer_spots = [
+        {"title": "Sonar Quila (Jaisalmer Fort)", "tag": "UNESCO Heritage", "img": "/static/img/fort_sunrise.jpg", "desc": "Golden sandstone living fort famous for sunrise views, rooftop cafes & palace alleys.", "map_url": "https://maps.google.com/?q=Jaisalmer+Fort+Rajasthan"},
+        {"title": "Sam Sand Dunes & Folk Arena", "tag": "Desert Safari", "img": "/static/img/dunes_stage.jpg", "desc": "Golden hour camel rides, sunset vistas, desert stage & acoustic nights.", "map_url": "https://maps.google.com/?q=Sam+Sand+Dunes+Jaisalmer"},
+        {"title": "Patwon Ki Haveli & Bazaar", "tag": "Heritage & Shopping", "img": "/static/img/bonfire_night.jpg", "desc": "Intricate carved sandstone architecture & authentic Rajasthani handicrafts, bandhani stoles & juttis.", "map_url": "https://maps.google.com/?q=Patwon+Ki+Haveli+Jaisalmer"},
+    ]
+    return render_template("sponsors.html", sponsors=custom, spots=jaisalmer_spots)
 
 
 @bp.route("/feedback", methods=["GET", "POST"])

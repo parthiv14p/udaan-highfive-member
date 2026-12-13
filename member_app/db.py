@@ -370,7 +370,8 @@ def _create_schema(con: Any, postgres: bool) -> None:
             to_name TEXT NOT NULL,
             to_zone TEXT,
             is_cross_zone INTEGER NOT NULL DEFAULT 0,
-            points_awarded INTEGER NOT NULL DEFAULT 20,
+            rarity TEXT NOT NULL DEFAULT 'Common',
+            points_awarded INTEGER NOT NULL DEFAULT 25,
             created_at TEXT NOT NULL
         )
         """,
@@ -403,6 +404,7 @@ def _create_schema(con: Any, postgres: bool) -> None:
     # Idempotent migrations for existing SQLite / Neon Postgres tables
     _ensure_column(con, postgres, "mc_accounts", "game_pin", "TEXT")
     _ensure_column(con, postgres, "mc_accounts", "points", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(con, postgres, "mc_connections", "rarity", "TEXT NOT NULL DEFAULT 'Common'")
     _ensure_column(con, postgres, "mc_schedule", "category", "TEXT NOT NULL DEFAULT 'Conference'")
     _ensure_column(con, postgres, "mc_schedule", "start_at", "TEXT")
     _ensure_column(con, postgres, "mc_schedule", "notify_before_min", "INTEGER NOT NULL DEFAULT 15")
@@ -480,12 +482,13 @@ def _seed_defaults(con: Any) -> None:
         con.execute("DELETE FROM mc_challenges WHERE task_key IN ('zone_highfive', 'golden_hour', 'og_couple_spot', 'sponsor_love')")
 
     real_milestones = [
-        ("connect_1", "First Real High-Five", "Meet a fellow delegate & exchange your 4-digit Game PINs above.", "users", 1),
-        ("cross_zone", "Cross-Zone Explorer", "Connect via PIN with someone from a DIFFERENT Zone (+40 bonus pts).", "sparkles", 2),
-        ("trivia_play", "Live Trivia Player", "Play & lock your answer on any Live Jaisalmer Trivia question.", "zap", 3),
-        ("stage_vote", "Live Stage Voter", "Cast a live vote in any Audience Poll on the Stage page.", "mic", 4),
-        ("memory_wall", "Memory Wall Creator", "Share a candid snapshot or shoutout on the Live Photo Wall.", "camera", 5),
+        ("connect_1", "First Catch!", "Catch your first fellow delegate on the UDAAN Radar.", "users", 1),
+        ("cross_zone", "Zone Jumper (Rare)", "Catch someone from a different Zone via Catch PIN.", "sparkles", 2),
+        ("catch_3", "Squad Hunter", "Catch at least 3 real delegates face-to-face.", "zap", 3),
+        ("stage_vote", "Stage & Explore", "Cast a live Stage Poll vote or unlock Explore spots.", "mic", 4),
+        ("memory_wall", "Selfie Frame Drop", "Post a framed selfie or snapshot on the Live Photo Wall.", "camera", 5),
     ]
+    con.execute("DELETE FROM mc_challenges WHERE task_key = 'trivia_play'")
     for tk, title, sub, ico, sorder in real_milestones:
         con.execute(
             """

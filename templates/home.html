@@ -2,214 +2,236 @@
 {% block title %}Home — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
 {% block content %}
 <main class="app-main">
-  <section class="hero-banner">
-    <div class="hero-grid">
-      <div>
-        <div class="hero-kicker">&#10024; {{ cfg.event_dates or 'Jaisalmer · Rajasthan' }}</div>
-        <h1 class="hero-title">Namaste, {{ member.full_name }}!</h1>
-        <p class="hero-sub">
-          {{ member.slab_name }}{% if member.zone %} &middot; {{ member.zone }}{% endif %}{% if member.home_club %} &middot; {{ member.home_club }}{% endif %}
-        </p>
-        <div class="hero-actions">
-          <a class="btn btn-gold" href="{{ url_for('member.digital_pass') }}">&#127915; Show My Entry Pass</a>
-          <a class="btn btn-outline" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.28);" href="{{ url_for('member.schedule') }}">
-            &#128197; View Full Itinerary
-          </a>
-        </div>
-      </div>
-
-      <div class="hero-pass-chip">
-        <div class="hero-pass-label">Delegate Pass ID</div>
-        <div class="hero-pass-code mono">{{ member.pass_code }}</div>
-        <div class="hero-pass-meta">
-          Status: <strong>{{ member.payment_status }}</strong><br />
-          Meal Counter: <strong>{{ member.food }}</strong>{% if member.guest_count == 2 and member.partner_name %}<br />Partner: <strong>{{ member.partner_name }}</strong>{% endif %}
-        </div>
-      </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
+    <div>
+      <h2 class="font-display" style="margin:0;font-size:20px;line-height:1.2;">Namaste, {{ member.full_name }}!</h2>
+      <div class="muted" style="font-size:12.5px;">{{ member.slab_name }}{% if member.zone %} &middot; {{ member.zone }}{% endif %}{% if member.home_club %} &middot; {{ member.home_club }}{% endif %}</div>
     </div>
-  </section>
+    <span class="badge badge-plum mono">{{ member.pass_code }}</span>
+  </div>
 
-  {% if not push_subscribed_mine %}
-  <section id="home-push-nudge" class="alert-nudge-banner">
-    <div style="flex:1;min-width:220px;">
-      <strong style="font-size:15.5px;color:#58103e;">&#128276; Never miss a Meeting, Bus, or Gala Session!</strong>
-      <div style="font-size:13.5px;color:var(--ink-2);margin-top:3px;">
-        Turn on phone notifications to get alerts 15 minutes before every session starts — even when the app is closed.
-      </div>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button type="button" class="btn btn-primary btn-sm" onclick="udaanEnablePhoneAlerts()">Turn On Phone Alerts</button>
-      <a class="btn btn-outline btn-sm" href="{{ url_for('member.alerts') }}">iPhone Setup Guide</a>
-    </div>
-  </section>
-  {% endif %}
-
-  {% if spotlight %}
-  <section class="spotlight-card">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;">
-      <div style="flex:1;min-width:230px;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <span class="badge {{ 'status-now' if spotlight.status_tag == 'now' else ('status-soon' if spotlight.status_tag == 'soon' else 'badge-plum') }}">
-            {{ spotlight.status_label or 'Next On Your Itinerary' }}
-          </span>
-          <span class="badge badge-neutral">{{ spotlight.category or 'Conference' }}</span>
-          <span class="muted" style="font-size:12.5px;font-weight:700;">{{ spotlight.day_label }} &middot; {{ spotlight.time_range }}</span>
-        </div>
-        <h2 class="font-display" style="margin:2px 0 6px;font-size:21px;">{{ spotlight.title }}</h2>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="badge badge-neutral">&#128205; {{ spotlight.venue }}</span>
-          {% if spotlight.dress_code %}
-          <span class="badge badge-gold">&#128084; Dress Code: {{ spotlight.dress_code }}</span>
+  <!-- Instagram-Style Story Rings -->
+  <nav class="story-strip" aria-label="Quick Festival Shortcuts">
+    <a class="story-item" href="{{ url_for('member.digital_pass') }}">
+      <div class="story-ring story-gold">
+        <div class="story-inner">
+          {% if member.avatar_url %}
+            <img src="{{ member.avatar_url }}" alt="{{ member.full_name }}" />
+          {% else %}
+            <div class="story-emoji">&#127915;</div>
           {% endif %}
         </div>
-        {% if spotlight.description %}
-        <p class="muted" style="margin:8px 0 0;font-size:13.5px;line-height:1.48;">{{ spotlight.description }}</p>
-        {% endif %}
+      </div>
+      <span class="story-label">My Pass</span>
+    </a>
+
+    <a class="story-item" href="{{ url_for('member.memories') }}#selfie-studio">
+      <div class="story-ring">
+        <div class="story-inner"><div class="story-emoji">&#128248;</div></div>
+      </div>
+      <span class="story-label">Selfie Cam</span>
+    </a>
+
+    <a class="story-item" href="{{ url_for('member.challenge') }}">
+      <div class="story-ring story-dark">
+        <div class="story-inner"><div class="story-emoji">&#9889;</div></div>
+      </div>
+      <span class="story-label">Catch Dex</span>
+    </a>
+
+    <a class="story-item" href="{{ url_for('member.people') }}">
+      <div class="story-ring">
+        <div class="story-inner"><div class="story-emoji">&#128101;</div></div>
+      </div>
+      <span class="story-label">People</span>
+    </a>
+
+    <a class="story-item" href="{{ url_for('member.stage') }}">
+      <div class="story-ring">
+        <div class="story-inner"><div class="story-emoji">&#127908;</div></div>
+      </div>
+      <span class="story-label">Live Stage</span>
+    </a>
+
+    <a class="story-item" href="{{ url_for('member.sponsors') }}">
+      <div class="story-ring story-gold">
+        <div class="story-inner"><div class="story-emoji">&#127984;</div></div>
+      </div>
+      <span class="story-label">Jaisalmer</span>
+    </a>
+
+    <a class="story-item" href="{{ url_for('member.alerts') }}">
+      <div class="story-ring">
+        <div class="story-inner"><div class="story-emoji">&#128276;</div></div>
+      </div>
+      <span class="story-label">Alerts</span>
+    </a>
+
+    <a class="story-item" href="{{ url_for('member.certificate') }}">
+      <div class="story-ring story-gold">
+        <div class="story-inner"><div class="story-emoji">&#127942;</div></div>
+      </div>
+      <span class="story-label">Certificate</span>
+    </a>
+
+    {% if is_organizer %}
+    <a class="story-item" href="{{ url_for('member.manage') }}">
+      <div class="story-ring story-dark">
+        <div class="story-inner"><div class="story-emoji">&#9881;</div></div>
+      </div>
+      <span class="story-label">Studio</span>
+    </a>
+    {% endif %}
+  </nav>
+
+  {% if not push_subscribed_mine %}
+  <div id="home-push-nudge" class="alert-nudge-banner" style="padding:11px 16px;margin-bottom:16px;border-radius:16px;">
+    <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:190px;">
+      <span style="font-size:18px;">&#128276;</span>
+      <span style="font-size:13.5px;font-weight:700;color:#58103e;">Get 15-min phone alerts before every meeting &amp; gala</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button type="button" class="btn btn-primary btn-sm" onclick="udaanEnablePhoneAlerts()">Enable Alerts</button>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('member.alerts') }}">iPhone Guide</a>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Editorial Full-Bleed Sunset Event Hero -->
+  {% set spot_low = ((spotlight.title ~ ' ' ~ (spotlight.category or '')) if spotlight else '')|lower %}
+  {% set hero_img = '/static/img/bonfire_night.jpg' if ('gala' in spot_low or 'bonfire' in spot_low or 'night' in spot_low or 'dj' in spot_low) else ('/static/img/fort_sunrise.jpg' if ('fort' in spot_low or 'morning' in spot_low or 'breakfast' in spot_low) else '/static/img/dunes_stage.jpg') %}
+  <section class="photo-hero">
+    <img class="photo-hero-bg" src="{{ hero_img }}" alt="UDAAN Jaisalmer Conference" />
+    <div class="photo-hero-scrim"></div>
+    <div class="photo-hero-content">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="glass-pill">
+          &#10024; {{ spotlight.status_label if spotlight else (cfg.event_dates or 'JAISALMER LIVE') }}
+        </span>
+        <a class="glass-pill mono" href="{{ url_for('member.digital_pass') }}" style="text-decoration:none;">
+          {{ member.pass_code }} &middot; {{ member.zone or 'Delegate' }}
+        </a>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        {% if spotlight.map_url %}
-        <a class="btn btn-primary btn-sm" href="{{ spotlight.map_url }}" target="_blank" rel="noopener">&#128205; Open Venue Map &#8599;</a>
+      <div>
+        {% if spotlight %}
+          <div style="font-size:12.5px;font-weight:700;color:#fbbf24;letter-spacing:0.04em;margin-bottom:4px;">
+            {{ spotlight.day_label }} &middot; {{ spotlight.time_range }}
+          </div>
+          <h1 class="font-display" style="margin:0 0 8px;font-size:clamp(22px, 4.2vw, 31px);line-height:1.15;color:#fff;">
+            {{ spotlight.title }}
+          </h1>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <span class="glass-pill">&#128205; {{ spotlight.venue }}</span>
+            {% if spotlight.dress_code %}
+            <span class="glass-pill">&#128084; {{ spotlight.dress_code }}</span>
+            {% endif %}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a class="btn btn-gold btn-sm" href="{{ url_for('member.schedule') }}">Full Schedule &rarr;</a>
+            {% if spotlight.map_url %}
+            <a class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.35);" href="{{ spotlight.map_url }}" target="_blank" rel="noopener">&#128205; Maps Pin &#8599;</a>
+            {% else %}
+            <a class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.35);" href="{{ url_for('member.schedule_ics', sid=spotlight.id) }}">+ Phone Calendar</a>
+            {% endif %}
+          </div>
+        {% else %}
+          <div style="font-size:12.5px;font-weight:700;color:#fbbf24;margin-bottom:4px;">
+            {{ cfg.event_dates or 'Jaisalmer · Rajasthan' }}
+          </div>
+          <h1 class="font-display" style="margin:0 0 8px;font-size:clamp(24px, 4.5vw, 32px);color:#fff;">
+            Namaste, {{ member.full_name }}!
+          </h1>
+          <p style="margin:0 0 14px;color:rgba(255,255,255,0.84);font-size:14px;">
+            {{ member.slab_name }}{% if member.home_club %} &middot; {{ member.home_club }}{% endif %}
+          </p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a class="btn btn-gold btn-sm" href="{{ url_for('member.schedule') }}">&#128197; Open Schedule</a>
+            <a class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.35);" href="{{ url_for('member.digital_pass') }}">&#127915; Show Entry Pass</a>
+          </div>
         {% endif %}
-        <a class="btn btn-outline btn-sm" href="{{ url_for('member.schedule_ics', sid=spotlight.id) }}">&#128197; Save to Phone Calendar</a>
       </div>
+    </div>
+  </section>
+
+  <!-- Dark Neon UDAAN CATCH Feature Card -->
+  <section class="neon-panel" style="margin-bottom:20px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="font-size:26px;">&#9889;</span>
+        <div>
+          <h2 class="font-display" style="margin:0;font-size:21px;color:#fff;">UDAAN CATCH</h2>
+          <div class="neon-sub" style="font-size:13px;">Collect fellow delegates &amp; power up {{ member.zone or 'your Zone' }}!</div>
+        </div>
+      </div>
+      <span class="glass-pill mono" style="background:rgba(245,185,66,0.22);border-color:rgba(245,185,66,0.55);color:#fef08a;">
+        {{ caught_cnt }} Caught &middot; {{ member.points or 0 }} XP
+      </span>
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+      <a class="btn btn-gold btn-sm" href="{{ url_for('member.challenge') }}">&#128225; Open Catch Radar &rarr;</a>
+      <a class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.25);" href="{{ url_for('member.people') }}">&#128101; Browse Delegates</a>
+    </div>
+  </section>
+
+  <!-- Instagram Photo Feed Preview -->
+  <section style="margin-bottom:22px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;">
+      <div>
+        <h2 class="font-display" style="margin:0;font-size:20px;">Latest Snaps &amp; Selfie Frames</h2>
+        <div class="muted" style="font-size:12.5px;">Tap any photo to zoom or drop yours with the UDAAN overlay</div>
+      </div>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('member.memories') }}#selfie-studio">&#128248; + Selfie Cam</a>
+    </div>
+
+    {% if photo_rows %}
+    <div class="ig-photo-grid">
+      {% for ph in photo_rows %}
+      <article class="ig-photo-tile">
+        <img src="{{ ph.photo_url }}" alt="Memory by {{ ph.author_name }}" loading="lazy" data-lightbox-src="{{ ph.photo_url }}" data-lightbox-caption="{{ ph.caption or ph.author_name }}" onclick="udaanOpenLightbox(this.dataset.lightboxSrc, this.dataset.lightboxCaption)" />
+        <div class="ig-photo-overlay">
+          <span class="glass-pill" style="padding:4px 9px;font-size:11px;max-width:65%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ ph.author_name.split(' ')[0] }}</span>
+          <form method="post" action="{{ url_for('member.memory_like', mid=ph.id) }}" onsubmit="return udaanLikeMemory(event, this)">
+            <input type="hidden" name="_csrf" value="{{ csrf }}" />
+            <button type="submit" class="ig-heart-pill {{ 'liked' if ph.i_liked }}">&#10084; {{ ph.likes }}</button>
+          </form>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="card card-elevated" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:linear-gradient(135deg,#fffaf3,#fdf4f8);">
+      <div>
+        <strong style="font-size:15px;">Stamp your first Jaisalmer Selfie Frame!</strong>
+        <div class="muted" style="font-size:13px;margin-top:2px;">Open Camera or Gallery inside Photos &amp; post to the live conference grid.</div>
+      </div>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('member.memories') }}#selfie-studio">Open Selfie Cam &rarr;</a>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if upcoming_alerts %}
+  <section class="card card-elevated" style="margin-bottom:18px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+      <h2 class="font-display" style="margin:0;font-size:18px;">&#9200; Coming Up Next</h2>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('member.schedule') }}">All Timings</a>
+    </div>
+    <div class="grid-3" style="gap:10px;">
+      {% for up in upcoming_alerts[:3] %}
+      <a href="{{ url_for('member.schedule') }}" style="padding:11px 13px;border-radius:12px;background:var(--surface-soft);border:1px solid var(--line);display:block;">
+        <div style="font-size:11.5px;font-weight:800;color:var(--plum);">{{ up.time_range }}</div>
+        <div style="font-weight:700;font-size:14px;margin-top:2px;">{{ up.title }}</div>
+        <div class="muted" style="font-size:12px;margin-top:2px;">&#128205; {{ up.venue }}</div>
+      </a>
+      {% endfor %}
     </div>
   </section>
   {% endif %}
 
-  <section class="guide-strip" aria-label="Quick 3-step guide">
-    <div class="guide-step">
-      <span class="guide-num">1</span>
-      <div>
-        <div style="font-weight:800;font-size:14px;">Check Itinerary &amp; Outfit</div>
-        <div class="muted" style="font-size:12.5px;margin-top:2px;">Open <strong>Itinerary</strong> for daily timings, venue map pins &amp; dress codes.</div>
-      </div>
-    </div>
-    <div class="guide-step">
-      <span class="guide-num">2</span>
-      <div>
-        <div style="font-weight:800;font-size:14px;">Turn On Phone Alerts</div>
-        <div class="muted" style="font-size:12.5px;margin-top:2px;">Tap <strong>Alerts</strong> to receive meeting &amp; session reminders on your phone.</div>
-      </div>
-    </div>
-    <div class="guide-step">
-      <span class="guide-num">3</span>
-      <div>
-        <div style="font-weight:800;font-size:14px;">Show QR Pass &amp; Enjoy</div>
-        <div class="muted" style="font-size:12.5px;margin-top:2px;">Keep <strong>My Pass</strong> handy at check-in, vote on <strong>Stage</strong>, &amp; drop photos!</div>
-      </div>
-    </div>
-  </section>
-
-  <section class="grid-2" style="margin-bottom:20px;">
-    <div class="card card-elevated">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">
-        <h2 class="font-display" style="margin:0;font-size:19px;">&#128197; Conference Itinerary</h2>
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('member.schedule') }}">See All Days &rarr;</a>
-      </div>
-      {% if schedule %}
-        {% for item in schedule %}
-        <div style="padding:11px 0;{% if not loop.last %}border-bottom:1px solid var(--line);{% endif %}">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span class="badge badge-plum">{{ item.day_label }} &middot; {{ item.time_range }}</span>
-            {% if item.dress_code %}<span class="badge badge-gold">{{ item.dress_code }}</span>{% endif %}
-          </div>
-          <div style="font-weight:800;font-size:15px;margin-top:6px;">{{ item.title }}</div>
-          <div class="muted" style="font-size:13px;margin-top:2px;">{{ item.venue }}{% if item.category %} &middot; {{ item.category }}{% endif %}</div>
-        </div>
-        {% endfor %}
-      {% else %}
-        <p class="muted" style="margin:0;">Itinerary sessions will appear here shortly.</p>
-      {% endif %}
-    </div>
-
-    <div class="card card-elevated">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">
-        <h2 class="font-display" style="margin:0;font-size:19px;">&#128276; Recent &amp; Scheduled Alerts</h2>
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('member.alerts') }}">All Alerts &rarr;</a>
-      </div>
-
-      {% if recent_alerts or upcoming_alerts %}
-        {% for al in recent_alerts %}
-        <div style="padding:10px 12px;background:var(--surface-soft);border-radius:12px;margin-bottom:8px;">
-          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
-            <span class="badge badge-emerald">Sent</span>
-            <span class="muted" style="font-size:11.5px;">{{ format_ist_short(al.sent_at) }}</span>
-          </div>
-          <div style="font-weight:800;font-size:14px;margin-top:4px;">{{ al.title }}</div>
-          <div class="muted" style="font-size:12.5px;margin-top:2px;">{{ al.body }}</div>
-        </div>
-        {% endfor %}
-        {% for ua in upcoming_alerts %}
-        <div style="padding:10px 12px;background:var(--gold-soft);border-radius:12px;margin-bottom:8px;">
-          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
-            <span class="badge badge-gold">Scheduled Alert</span>
-            <span class="muted" style="font-size:11.5px;">{{ format_ist_short(ua.scheduled_for) }}</span>
-          </div>
-          <div style="font-weight:800;font-size:14px;margin-top:4px;">{{ ua.title }}</div>
-        </div>
-        {% endfor %}
-      {% else %}
-        <div style="padding:14px;background:var(--surface-soft);border-radius:12px;">
-          <strong style="font-size:14px;">Phone alerts ready for Jaisalmer</strong>
-          <p class="muted" style="margin:4px 0 10px;font-size:13px;">Turn on Phone Alerts so meeting &amp; session reminders ring automatically on your device.</p>
-          <a class="btn btn-primary btn-sm" href="{{ url_for('member.alerts') }}">Set Up Phone Alerts &rarr;</a>
-        </div>
-      {% endif %}
-    </div>
-  </section>
-
-  <section class="card card-elevated" style="margin-bottom:20px;">
-    <h2 class="font-display" style="margin:0 0 14px;font-size:19px;">Everything Inside Your Member App</h2>
-    <div class="grid-3" style="gap:10px;">
-      <a class="quick-tile" href="{{ url_for('member.schedule') }}">
-        <span class="tile-icon">&#128197;</span>
-        <div><div class="tile-title">Itinerary &amp; Maps</div><div class="tile-sub">Day timings, venues &amp; outfits</div></div>
-      </a>
-      <a class="quick-tile" href="{{ url_for('member.alerts') }}">
-        <span class="tile-icon">&#128276;</span>
-        <div><div class="tile-title">Phone Alerts</div><div class="tile-sub">Conference &amp; meeting reminders</div></div>
-      </a>
-      <a class="quick-tile" href="{{ url_for('member.digital_pass') }}">
-        <span class="tile-icon">&#127915;</span>
-        <div><div class="tile-title">My QR Pass</div><div class="tile-sub">Show at entry &amp; share PNG</div></div>
-      </a>
-      <a class="quick-tile" href="{{ url_for('member.stage') }}">
-        <span class="tile-icon">&#127908;</span>
-        <div><div class="tile-title">Live Stage Vote ({{ polls_cnt }})</div><div class="tile-sub">Audience polls &amp; speaker Q&amp;A</div></div>
-      </a>
-      <a class="quick-tile" href="{{ url_for('member.memories') }}">
-        <span class="tile-icon">&#128248;</span>
-        <div><div class="tile-title">Photo Wall ({{ memories_cnt }})</div><div class="tile-sub">Share candid snaps &amp; HD vault</div></div>
-      </a>
-      <a class="quick-tile" href="{{ url_for('member.challenge') }}">
-        <span class="tile-icon">&#127918;</span>
-        <div><div class="tile-title">Live Games ({{ member.points or 0 }} pts)</div><div class="tile-sub">PIN Connect, Trivia &amp; Zone War</div></div>
-      </a>
-    </div>
-  </section>
-
-  <section class="card">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-      <div>
-        <h2 class="font-display" style="margin:0 0 4px;font-size:18px;">Need Help at Jaisalmer?</h2>
-        <div style="font-size:14px;color:var(--ink-2);">
-          <strong>{{ cfg.helpline_name or 'Parthiv / Registration Desk' }}</strong> &middot;
-          <a class="mono" href="tel:{{ (cfg.helpline_phone or '+91 91043 14103')|replace(' ', '') }}" style="color:var(--plum);font-weight:800;">{{ cfg.helpline_phone or '+91 91043 14103' }}</a>
-        </div>
-        {% if cfg.jaisalmer_tips %}
-        <p class="muted" style="margin:6px 0 0;font-size:13px;">{{ cfg.jaisalmer_tips }}</p>
-        {% endif %}
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        {% if cfg.photo_vault_url %}
-        <a class="btn btn-primary btn-sm" href="{{ cfg.photo_vault_url }}" target="_blank" rel="noopener">HD Photo Vault &#8599;</a>
-        {% endif %}
-        {% if cfg.aftermovie_url %}
-        <a class="btn btn-outline btn-sm" href="{{ cfg.aftermovie_url }}" target="_blank" rel="noopener">Aftermovie &#8599;</a>
-        {% endif %}
-      </div>
-    </div>
-  </section>
+  <div class="muted" style="text-align:center;font-size:12.5px;padding:6px 0 10px;">
+    Hospitality Helpline: <strong>{{ cfg.helpline_name or 'Parthiv / Registration Desk' }}</strong> &middot;
+    <a class="mono" href="tel:{{ (cfg.helpline_phone or '+91 91043 14103')|replace(' ', '') }}" style="color:var(--plum);font-weight:700;">{{ cfg.helpline_phone or '+91 91043 14103' }}</a>
+  </div>
 </main>
 {% endblock %}

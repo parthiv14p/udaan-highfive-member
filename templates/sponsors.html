@@ -1,17 +1,63 @@
 {% extends "base.html" %}
-{% block title %}Sponsors &amp; Offers — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
+{% block title %}Jaisalmer &amp; Partners — {{ cfg.event_title or 'UDAAN : HIGH FIVE' }}{% endblock %}
 {% block content %}
 <main class="app-main">
   <div class="page-head">
     <div>
-      <h1>Conference Sponsors &amp; Partners</h1>
-      <p>Thank you to our proud partners powering UDAAN : HIGH FIVE.</p>
+      <h1>Explore Jaisalmer &amp; Partners</h1>
+      <p>Must-visit Golden City landmarks, Google Maps pins, HD Vault &amp; sponsor offers.</p>
     </div>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('member.feedback') }}">&#11088; Rate Conference</a>
+  </div>
+
+  <!-- Featured Jaisalmer Landmarks -->
+  {% if spots %}
+  <section class="grid-3" style="margin-bottom:22px;">
+    {% for sp in spots %}
+    <article class="card card-elevated" style="padding:0;overflow:hidden;display:flex;flex-direction:column;">
+      <div style="height:175px;position:relative;overflow:hidden;background:#1c1028;">
+        <img src="{{ sp.img }}" alt="{{ sp.title }}" style="width:100%;height:100%;object-fit:cover;" />
+        <span class="glass-pill" style="position:absolute;top:12px;left:12px;">{{ sp.tag }}</span>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:8px;flex:1;">
+        <h2 class="font-display" style="margin:0;font-size:18px;">{{ sp.title }}</h2>
+        <p class="muted" style="margin:0;font-size:13px;line-height:1.48;">{{ sp.desc }}</p>
+        <div style="margin-top:auto;padding-top:6px;">
+          <a class="btn btn-primary btn-sm btn-block" href="{{ sp.map_url }}" target="_blank" rel="noopener">&#128205; Open in Google Maps &#8599;</a>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  <!-- HD Photo Vault & Aftermovie Banner -->
+  {% if cfg.photo_vault_url or cfg.aftermovie_url %}
+  <section class="neon-panel" style="margin-bottom:22px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">
+    <div>
+      <div style="font-size:11.5px;font-weight:800;color:#fbbf24;text-transform:uppercase;letter-spacing:0.1em;">Official Media Vault</div>
+      <h2 class="font-display" style="margin:2px 0 4px;font-size:20px;color:#fff;">Photographer HD Shots &amp; Aftermovie</h2>
+      <div class="neon-sub" style="font-size:13px;">Download high-res camera photos from all 3 days in Jaisalmer.</div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      {% if cfg.photo_vault_url %}
+      <a class="btn btn-gold btn-sm" href="{{ cfg.photo_vault_url }}" target="_blank" rel="noopener">&#128248; HD Photo Vault &#8599;</a>
+      {% endif %}
+      {% if cfg.aftermovie_url %}
+      <a class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.14);color:#fff;border-color:rgba(255,255,255,0.28);" href="{{ cfg.aftermovie_url }}" target="_blank" rel="noopener">&#127916; Aftermovie &#8599;</a>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- Conference Sponsors & Partner Offers -->
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+    <h2 class="font-display" style="margin:0;font-size:20px;">Sponsors &amp; Delegate Perks</h2>
     <span class="badge badge-gold">{{ sponsors|length }} Partner{{ '' if sponsors|length == 1 else 's' }}</span>
   </div>
 
   {% if sponsors %}
-  <section class="grid-3">
+  <section class="grid-3" style="margin-bottom:22px;">
     {% for s in sponsors %}
     <article class="card card-elevated" style="display:flex;flex-direction:column;gap:12px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
@@ -23,7 +69,7 @@
       </div>
       {% endif %}
       <div>
-        <h2 style="margin:0 0 4px;font-size:18px;font-weight:800;">{{ s.name }}</h2>
+        <h3 style="margin:0 0 4px;font-size:18px;font-weight:800;">{{ s.name }}</h3>
         {% if s.tagline %}<p class="muted" style="margin:0;font-size:13px;">{{ s.tagline }}</p>{% endif %}
       </div>
       {% if s.offer_text %}
@@ -40,9 +86,19 @@
     {% endfor %}
   </section>
   {% else %}
-  <div class="card">
+  <div class="card" style="margin-bottom:22px;">
     <p class="muted" style="margin:0;">Partner spotlights and delegate booth offers will appear here shortly.</p>
   </div>
   {% endif %}
+
+  <!-- Local Tips & Parthiv Desk -->
+  <section class="card" style="background:var(--surface-soft);">
+    <h3 class="font-display" style="margin:0 0 6px;font-size:18px;">Jaisalmer Local Tips &amp; Helpline</h3>
+    <p style="margin:0 0 10px;color:var(--ink-2);font-size:13.5px;line-height:1.5;">{{ cfg.jaisalmer_tips }}</p>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px;">
+      <span><strong>Desk:</strong> {{ cfg.helpline_name or 'Parthiv / Registration Desk' }}</span>
+      <span><strong>Call:</strong> <a class="mono" href="tel:{{ (cfg.helpline_phone or '+91 91043 14103')|replace(' ', '') }}" style="color:var(--plum);font-weight:700;">{{ cfg.helpline_phone or '+91 91043 14103' }}</a></span>
+    </div>
+  </section>
 </main>
 {% endblock %}
