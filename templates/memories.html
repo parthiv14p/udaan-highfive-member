@@ -48,12 +48,14 @@
         <input type="hidden" id="selfie-photo-data" name="photo_data" value="" />
         <div class="field">
           <label for="memory-caption">Caption or Jaisalmer Shoutout</label>
-          <textarea id="memory-caption" class="textarea" name="caption" maxlength="220" placeholder="Dunes, fort &amp; best Rotaract/UDAAN crew..."></textarea>
+          <textarea id="memory-caption" class="textarea" name="caption" maxlength="220" placeholder="Dunes, fort &amp; best Rotaract/UDAAN crew..." style="min-height:76px;"></textarea>
         </div>
-        <div class="field">
-          <label for="memory-photo" class="muted" style="font-size:12px;">Or Direct Upload (without Frame)</label>
-          <input id="memory-photo" class="input" type="file" name="photo" accept="image/*" />
-        </div>
+        <details style="margin-bottom:12px;">
+          <summary class="muted" style="font-size:12.5px;font-weight:700;cursor:pointer;">Upload raw gallery photo (without Frame)</summary>
+          <div style="margin-top:8px;">
+            <input id="memory-photo" class="input" type="file" name="photo" accept="image/*" />
+          </div>
+        </details>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button id="btn-post-selfie" type="submit" class="btn btn-primary" style="flex:1;">&#128640; Post to Photo Feed</button>
           <button type="button" class="btn btn-outline" onclick="udaanShareSelfie()">&#128228; Share / Save</button>

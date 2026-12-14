@@ -14,7 +14,7 @@
   <section class="card" style="margin-bottom:16px;padding:14px 16px;">
     <form method="get" action="{{ url_for('member.people') }}" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
       {% if active_zone %}<input type="hidden" name="zone" value="{{ active_zone }}" />{% endif %}
-      <input class="input" type="search" name="q" value="{{ q or '' }}" placeholder="Search name, club, @instagram..." style="flex:1;min-width:200px;" />
+      <input class="input" type="search" name="q" value="{{ q or '' }}" placeholder="Search name, club, @ig..." style="flex:1;min-width:170px;" />
       <button type="submit" class="btn btn-primary btn-sm">Search</button>
       {% if q or active_zone %}
       <a class="btn btn-outline btn-sm" href="{{ url_for('member.people') }}">Reset</a>

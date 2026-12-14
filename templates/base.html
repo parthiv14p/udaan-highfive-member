@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=8) }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css', v=10) }}" />
   {% block extra_head %}{% endblock %}
 </head>
 <body data-csrf="{{ csrf }}" data-latest-alert-id="{{ latest_alert_id or 0 }}">
@@ -37,8 +37,8 @@
         <a class="nav-pill {% if ep == 'member.challenge' %}active{% endif %}" href="{{ url_for('member.challenge') }}">Catch</a>
         <a class="nav-pill {% if ep == 'member.memories' %}active{% endif %}" href="{{ url_for('member.memories') }}">Photos</a>
         <a class="nav-pill {% if ep == 'member.people' %}active{% endif %}" href="{{ url_for('member.people') }}">People</a>
-        <a class="nav-pill {% if ep == 'member.sponsors' %}active{% endif %}" href="{{ url_for('member.sponsors') }}">Jaisalmer</a>
-        <a class="nav-pill {% if ep == 'member.stage' %}active{% endif %}" href="{{ url_for('member.stage') }}">Stage</a>
+        <a class="nav-pill {% if ep == 'member.sponsors' %}active{% endif %}" href="{{ url_for('member.sponsors') }}">3D Map</a>
+        <a class="nav-pill {% if ep == 'member.stage' %}active{% endif %}" href="{{ url_for('member.stage') }}">Polls</a>
         <a class="nav-pill {% if ep == 'member.certificate' %}active{% endif %}" href="{{ url_for('member.certificate') }}">Certificate</a>
       </nav>
 
@@ -46,9 +46,9 @@
         <a class="icon-dot-btn" href="{{ url_for('member.alerts') }}" title="Phone Alerts" aria-label="Phone Alerts">
           &#128276;{% if alerts_count %}<span class="icon-dot-badge">{{ alerts_count }}</span>{% endif %}
         </a>
-        <a class="btn btn-outline btn-sm" href="{{ url_for('member.digital_pass') }}">&#127915; Pass</a>
+        <a class="btn btn-outline btn-sm topbar-pass-btn" href="{{ url_for('member.digital_pass') }}">&#127915; <span>Pass</span></a>
         {% if is_organizer %}
-        <a class="btn btn-primary btn-sm" href="{{ url_for('member.manage') }}">Studio</a>
+        <a class="btn btn-primary btn-sm topbar-studio-btn" href="{{ url_for('member.manage') }}">Studio</a>
         {% endif %}
         <a class="avatar-pill" href="{{ url_for('member.profile') }}" title="My Profile">
           <span class="avatar-circle">
@@ -58,7 +58,7 @@
               {{ member.initials or 'U' }}
             {% endif %}
           </span>
-          <span>{{ member.full_name.split(' ')[0] }}</span>
+          <span class="avatar-name">{{ member.full_name.split(' ')[0] }}</span>
         </a>
       </div>
     </div>
@@ -135,7 +135,7 @@
     <div id="photo-lightbox-caption" style="color:rgba(255,255,255,0.88);font-size:13.5px;margin-top:12px;text-align:center;max-width:540px;"></div>
   </div>
 
-  <script src="{{ url_for('static', filename='js/app.js', v=8) }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js', v=10) }}"></script>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

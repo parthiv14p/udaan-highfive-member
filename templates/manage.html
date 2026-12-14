@@ -30,9 +30,9 @@
       <div class="stat-hint">{{ finishers|length }} earned Finisher seal</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Stage Q&amp;A Items</div>
-      <div class="stat-value">{{ qna_rows|length }}</div>
-      <div class="stat-hint">Audience questions queued</div>
+      <div class="stat-label">Active Stage Polls</div>
+      <div class="stat-value">{{ poll_rows|length }}</div>
+      <div class="stat-hint">Live audience voting</div>
     </div>
   </section>
 
@@ -335,32 +335,7 @@
 
   <section class="grid-2" style="align-items:start;">
     <div class="card card-elevated">
-      <h2 class="font-display" style="margin:0 0 10px;font-size:19px;">Audience Q&amp;A Queue</h2>
-      {% if qna_rows %}
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        {% for q in qna_rows %}
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;background:var(--surface-soft);border-radius:10px;">
-          <div style="font-size:13px;">
-            <strong>{{ q.author_name }}</strong> (&#9650; {{ q.upvotes }}): {{ q.question }}
-          </div>
-          {% if not q.is_answered %}
-          <form method="post" action="{{ url_for('member.manage') }}">
-            <input type="hidden" name="_csrf" value="{{ csrf }}" />
-            <input type="hidden" name="kind" value="qna_mark" />
-            <input type="hidden" name="id" value="{{ q.id }}" />
-            <button type="submit" class="btn btn-primary btn-sm">Mark Answered</button>
-          </form>
-          {% else %}
-          <span class="badge badge-emerald">Answered</span>
-          {% endif %}
-        </div>
-        {% endfor %}
-      </div>
-      {% else %}
-      <p class="muted" style="margin:0;">No stage questions yet.</p>
-      {% endif %}
-
-      <h3 class="font-display" style="margin:20px 0 8px;font-size:17px;">Fallback Verified Roster CSV</h3>
+      <h2 class="font-display" style="margin:0 0 8px;font-size:19px;">Fallback Verified Roster CSV</h2>
       <form method="post" action="{{ url_for('member.manage') }}">
         <input type="hidden" name="_csrf" value="{{ csrf }}" />
         <input type="hidden" name="kind" value="roster_csv" />

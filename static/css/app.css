@@ -1832,3 +1832,262 @@ textarea {
   border-radius: 12px;
   object-fit: cover;
 }
+
+/* ── Interactive 3D Jaisalmer Map ── */
+.map3d-shell {
+  background: var(--surface);
+  border: 1.5px solid var(--line);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+}
+
+.map3d-canvas-wrap {
+  position: relative;
+  height: 360px;
+  background: #140822;
+  overflow: hidden;
+}
+
+#udaan-3d-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+#udaan-3d-canvas:active {
+  cursor: grabbing;
+}
+
+.map3d-hud-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.map3d-hud-top button {
+  pointer-events: auto;
+}
+
+.map3d-mode-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 8, 28, 0.65);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.map3d-mode-btn.active {
+  background: rgba(245, 185, 66, 0.92);
+  color: #3b0d24;
+  border-color: #fde68a;
+}
+
+.map3d-zoom-pad {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.map3d-hud-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 8, 28, 0.68);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.map3d-hint-pill {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 8, 28, 0.62);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.map3d-chips-row {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 10px 14px;
+  background: var(--surface-soft);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.map3d-chips-row::-webkit-scrollbar {
+  display: none;
+}
+
+.map3d-chip {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.map3d-chip.active {
+  background: linear-gradient(135deg, var(--plum), var(--magenta));
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.map3d-info-card {
+  padding: 14px 16px;
+  background: var(--surface);
+}
+
+/* Styled Clean File Picker Button */
+.file-input-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.file-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.file-pick-name {
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+}
+
+/* ── Tight Phone UI Perfection Fixes ── */
+.brand-chip {
+  min-width: 0;
+  flex: 1;
+}
+
+.brand-text {
+  min-width: 0;
+}
+
+.brand-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-actions {
+  flex-shrink: 0;
+}
+
+@media (max-width: 980px) {
+  .mobile-bottom-nav {
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 -6px 24px rgba(30, 16, 48, 0.08);
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar-inner {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .brand-chip {
+    gap: 7px;
+  }
+  .brand-chip img {
+    height: 31px;
+    border-radius: 8px;
+  }
+  .brand-title {
+    font-size: 13.5px;
+  }
+  .topbar-actions {
+    gap: 6px;
+  }
+  .icon-dot-btn {
+    width: 33px;
+    height: 33px;
+    font-size: 15px;
+  }
+  .topbar-pass-btn,
+  .topbar-studio-btn {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+  .avatar-name {
+    display: none;
+  }
+  .avatar-pill {
+    padding: 2px;
+  }
+  .app-main {
+    padding: 13px 12px calc(86px + var(--safe-bottom));
+  }
+  .page-head {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .page-head p {
+    font-size: 13px;
+  }
+  .card {
+    padding: 16px;
+  }
+  .story-strip {
+    gap: 11px;
+    scroll-snap-type: x proximity;
+    padding: 2px 10px 8px 2px;
+    margin-bottom: 14px;
+  }
+  .story-item {
+    width: 64px;
+    scroll-snap-align: start;
+  }
+  .story-ring {
+    width: 56px;
+    height: 56px;
+  }
+  .story-label {
+    font-size: 11px;
+  }
+  .selfie-canvas-wrap {
+    max-width: 280px;
+  }
+  .map3d-canvas-wrap {
+    height: 295px;
+  }
+}

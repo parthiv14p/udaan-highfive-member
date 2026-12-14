@@ -35,7 +35,11 @@
 
         <div class="field">
           <label for="prof-avatar">Profile Photo</label>
-          <input id="prof-avatar" class="input" type="file" name="avatar" accept="image/*" />
+          <div class="file-pick-bar">
+            <label for="prof-avatar" class="btn btn-outline btn-sm" style="cursor:pointer;margin:0;">&#128247; Choose Photo</label>
+            <span id="prof-avatar-name" class="file-pick-name">No photo selected</span>
+          </div>
+          <input id="prof-avatar" class="file-input-hidden" type="file" name="avatar" accept="image/*" onchange="var el=document.getElementById('prof-avatar-name');if(el&&this.files&&this.files[0])el.textContent=this.files[0].name;" />
         </div>
 
         <div class="field">

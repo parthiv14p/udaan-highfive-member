@@ -1185,11 +1185,6 @@ def stage():
     with db_conn() as con:
         poll_rows = [dict(r) for r in con.execute("SELECT * FROM mc_polls WHERE is_active = 1 ORDER BY id DESC").fetchall()]
         votes_rows = con.execute("SELECT poll_id, phone_digits, option_idx FROM mc_poll_votes").fetchall()
-        qna_rows = [dict(r) for r in con.execute("SELECT * FROM mc_qna ORDER BY is_answered ASC, upvotes DESC, id DESC LIMIT 50").fetchall()]
-        qna_voted = {
-            r["qna_id"]
-            for r in con.execute("SELECT qna_id FROM mc_qna_votes WHERE phone_digits = ?", (m["phone_digits"],)).fetchall()
-        }
 
     polls = []
     for p in poll_rows:
@@ -1216,10 +1211,7 @@ def stage():
             }
         )
 
-    for q in qna_rows:
-        q["i_upvoted"] = q["id"] in qna_voted
-
-    return render_template("stage.html", polls=polls, qna_rows=qna_rows)
+    return render_template("stage.html", polls=polls)
 
 
 @bp.post("/polls/<int:pid>/vote")
@@ -1272,69 +1264,6 @@ def poll_vote(pid: int):
             }
         )
     flash("Vote recorded!", "success")
-    return redirect(url_for("member.stage"))
-
-
-@bp.post("/qna/ask")
-@member_required
-def qna_ask():
-    m = _current_member()
-    assert m is not None
-    body_json = request.get_json(silent=True) if request.is_json else None
-    question = str((body_json or {}).get("question") if body_json else request.form.get("question", "")).strip()[:240]
-    if not question:
-        if _is_json():
-            return jsonify({"ok": False, "error": "Please type your question or shoutout first."}), 400
-        flash("Please type your question or shoutout first.", "error")
-        return redirect(url_for("member.stage"))
-    ts = datetime.now().isoformat(timespec="seconds")
-    with db_conn() as con:
-        row = con.execute(
-            "INSERT INTO mc_qna(phone_digits, author_name, author_zone, question, upvotes, is_answered, created_at) VALUES(?, ?, ?, ?, 1, 0, ?) RETURNING id",
-            (m["phone_digits"], m["full_name"], m.get("zone") or "", question, ts),
-        ).fetchone()
-        qid = int(row["id"])
-        con.execute("INSERT INTO mc_qna_votes(qna_id, phone_digits) VALUES(?, ?) ON CONFLICT(qna_id, phone_digits) DO NOTHING", (qid, m["phone_digits"]))
-    if _is_json():
-        return jsonify(
-            {
-                "ok": True,
-                "item": {
-                    "id": qid,
-                    "author_name": m["full_name"],
-                    "author_zone": m.get("zone") or "",
-                    "question": question,
-                    "upvotes": 1,
-                    "i_upvoted": True,
-                    "is_answered": 0,
-                },
-            }
-        )
-    flash("Posted to Stage Q&A!", "success")
-    return redirect(url_for("member.stage"))
-
-
-@bp.post("/qna/<int:qid>/upvote")
-@member_required
-def qna_upvote(qid: int):
-    m = _current_member()
-    assert m is not None
-    with db_conn() as con:
-        exists = con.execute(
-            "SELECT 1 FROM mc_qna_votes WHERE qna_id = ? AND phone_digits = ?",
-            (qid, m["phone_digits"]),
-        ).fetchone()
-        if exists:
-            con.execute("DELETE FROM mc_qna_votes WHERE qna_id = ? AND phone_digits = ?", (qid, m["phone_digits"]))
-            con.execute("UPDATE mc_qna SET upvotes = CASE WHEN upvotes > 0 THEN upvotes - 1 ELSE 0 END WHERE id = ?", (qid,))
-            i_upvoted = False
-        else:
-            con.execute("INSERT INTO mc_qna_votes(qna_id, phone_digits) VALUES(?, ?)", (qid, m["phone_digits"]))
-            con.execute("UPDATE mc_qna SET upvotes = upvotes + 1 WHERE id = ?", (qid,))
-            i_upvoted = True
-        row = con.execute("SELECT upvotes FROM mc_qna WHERE id = ?", (qid,)).fetchone()
-    if _is_json():
-        return jsonify({"ok": True, "id": qid, "i_upvoted": i_upvoted, "upvotes": int(row["upvotes"] or 0) if row else 0})
     return redirect(url_for("member.stage"))
 
 
@@ -1506,9 +1435,9 @@ def sponsors():
                 }
             )
     jaisalmer_spots = [
-        {"title": "Sonar Quila (Jaisalmer Fort)", "tag": "UNESCO Heritage", "img": "/static/img/fort_sunrise.jpg", "desc": "Golden sandstone living fort famous for sunrise views, rooftop cafes & palace alleys.", "map_url": "https://maps.google.com/?q=Jaisalmer+Fort+Rajasthan"},
-        {"title": "Sam Sand Dunes & Folk Arena", "tag": "Desert Safari", "img": "/static/img/dunes_stage.jpg", "desc": "Golden hour camel rides, sunset vistas, desert stage & acoustic nights.", "map_url": "https://maps.google.com/?q=Sam+Sand+Dunes+Jaisalmer"},
-        {"title": "Patwon Ki Haveli & Bazaar", "tag": "Heritage & Shopping", "img": "/static/img/bonfire_night.jpg", "desc": "Intricate carved sandstone architecture & authentic Rajasthani handicrafts, bandhani stoles & juttis.", "map_url": "https://maps.google.com/?q=Patwon+Ki+Haveli+Jaisalmer"},
+        {"map_id": "fort", "title": "Sonar Quila (Jaisalmer Fort)", "tag": "UNESCO Heritage · 10m Shuttle", "img": "/static/img/fort_sunrise.jpg", "desc": "Golden sandstone living fort famous for sunrise views, rooftop cafes & palace alleys.", "map_url": "https://www.google.com/maps/@26.9124,70.9122,420a,35y,39t/data=!3m1!1e3"},
+        {"map_id": "dunes", "title": "Sam Sand Dunes & Folk Arena", "tag": "Desert Safari · Coaches 5 PM", "img": "/static/img/dunes_stage.jpg", "desc": "Golden hour camel rides, sunset vistas, desert stage & acoustic nights.", "map_url": "https://www.google.com/maps/@26.8286,70.5432,520a,35y,45t/data=!3m1!1e3"},
+        {"map_id": "haveli", "title": "Patwon Ki Haveli & Bazaar", "tag": "Heritage & Shopping · 12m Ride", "img": "/static/img/bonfire_night.jpg", "desc": "Intricate carved sandstone architecture & authentic Rajasthani handicrafts, bandhani stoles & juttis.", "map_url": "https://www.google.com/maps/@26.9168,70.9145,350a,35y,42t/data=!3m1!1e3"},
     ]
     return render_template("sponsors.html", sponsors=custom, spots=jaisalmer_spots)
 
@@ -1768,11 +1697,6 @@ def manage():
                 con.execute("DELETE FROM mc_trivia_answers WHERE question_id = ?", (tid,))
                 con.execute("DELETE FROM mc_trivia WHERE id = ?", (tid,))
             flash("Trivia question removed.", "success")
-        elif kind == "qna_mark":
-            qid = request.form.get("id", type=int)
-            with db_conn() as con:
-                con.execute("UPDATE mc_qna SET is_answered = 1 WHERE id = ?", (qid,))
-            flash("Marked Q&A question answered.", "success")
         elif kind == "member_reset_pw":
             ph = normalize_phone_last10(request.form.get("phone", ""))
             with db_conn() as con:
@@ -1819,7 +1743,6 @@ def manage():
         sponsor_rows = [dict(r) for r in con.execute("SELECT * FROM mc_sponsors ORDER BY sort_order, id DESC").fetchall()]
         poll_rows = [dict(r) for r in con.execute("SELECT * FROM mc_polls ORDER BY id DESC").fetchall()]
         trivia_rows = [dict(r) for r in con.execute("SELECT * FROM mc_trivia ORDER BY id DESC").fetchall()]
-        qna_rows = [dict(r) for r in con.execute("SELECT * FROM mc_qna ORDER BY is_answered ASC, upvotes DESC").fetchall()]
         fb_rows = [dict(r) for r in con.execute("SELECT * FROM mc_feedback ORDER BY submitted_at DESC").fetchall()]
         conns_cnt = int(con.execute("SELECT COUNT(*) AS n FROM mc_connections").fetchone()["n"] or 0)
         accounts_cnt = con.execute("SELECT COUNT(*) AS n FROM mc_accounts WHERE phone_digits != ?", (ADMIN_ACCOUNT_KEY,)).fetchone()["n"]
@@ -1846,7 +1769,6 @@ def manage():
         poll_rows=poll_rows,
         trivia_rows=trivia_rows,
         conns_cnt=conns_cnt,
-        qna_rows=qna_rows,
         fb_rows=fb_rows,
         notif_rows=notif_rows,
         push_subs_cnt=push_subs_cnt,

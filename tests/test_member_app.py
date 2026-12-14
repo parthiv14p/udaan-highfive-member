@@ -182,23 +182,22 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertIn("Aarav Shah", ppl_html)
         self.assertNotIn("9825011223", ppl_html)
 
-        # Explore Jaisalmer spots + Sponsors
+        # Explore Jaisalmer spots + Interactive 3D Map + Sponsors
         exp_html = client.get("/explore").get_data(as_text=True)
+        self.assertIn("udaan-3d-canvas", exp_html)
+        self.assertIn("map3d.js", exp_html)
         self.assertIn("Sonar Quila", exp_html)
         self.assertIn("Sam Sand Dunes", exp_html)
 
-        # Stage Polls + Q&A (voting also unlocks stage_vote milestone!)
+        # Stage Live Polls (Q&A completely removed)
         st_html = client.get("/stage").get_data(as_text=True)
+        self.assertIn("Live Audience Polls", st_html)
+        self.assertNotIn("/qna/ask", st_html)
         poll_match = re.search(r'action="/polls/(\d+)/vote"', st_html)
         self.assertIsNotNone(poll_match)
         pid = poll_match.group(1)
         client.post(f"/polls/{pid}/vote", data={"_csrf": csrf, "option_idx": "0"}, follow_redirects=True)
-        r_qna = client.post("/qna/ask", data={"_csrf": csrf, "question": "Big shoutout to Zone 2!"}, follow_redirects=True)
-        qna_html = r_qna.get_data(as_text=True)
-        self.assertIn("Big shoutout to Zone 2!", qna_html)
-        q_match = re.search(r'action="/qna/(\d+)/upvote"', qna_html)
-        self.assertIsNotNone(q_match)
-        client.post(f"/qna/{q_match.group(1)}/upvote", data={"_csrf": csrf}, follow_redirects=True)
+        self.assertEqual(client.post("/qna/ask", data={"_csrf": csrf, "question": "Disabled"}).status_code, 404)
 
         # Memory Wall upload + like
         r_mem = client.post(
@@ -544,7 +543,7 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertEqual(ch_json["state"], "done")
         self.assertGreaterEqual(ch_json["done_cnt"], 1)
 
-        # 2. Poll vote JSON
+        # 2. Poll vote JSON (Q&A removed)
         st_html = client.get("/stage").get_data(as_text=True)
         pid = re.search(r'action="/polls/(\d+)/vote"', st_html).group(1)
         pv = client.post(f"/polls/{pid}/vote", json={"_csrf": csrf, "option_idx": 1}, headers=ajax_headers)
@@ -553,16 +552,7 @@ class MemberAppTestCase(unittest.TestCase):
         self.assertTrue(pv_json["ok"])
         self.assertEqual(pv_json["my_choice"], 1)
         self.assertGreaterEqual(pv_json["total_votes"], 1)
-
-        # 3. Stage Q&A ask + upvote JSON
-        qa = client.post("/qna/ask", json={"_csrf": csrf, "question": "Super smooth AJAX Q&A!"}, headers=ajax_headers)
-        self.assertEqual(qa.status_code, 200)
-        qa_json = qa.get_json()
-        self.assertTrue(qa_json["ok"])
-        qid = qa_json["item"]["id"]
-        qu = client.post(f"/qna/{qid}/upvote", json={"_csrf": csrf}, headers=ajax_headers)
-        self.assertEqual(qu.status_code, 200)
-        self.assertFalse(qu.get_json()["i_upvoted"])
+        self.assertEqual(client.post("/qna/ask", json={"_csrf": csrf, "question": "Disabled"}).status_code, 404)
 
         # 4. Memory like JSON
         client.post(
